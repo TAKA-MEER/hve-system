@@ -119,6 +119,19 @@ void test_srf02_addr_is_this_unit() {
   TEST_ASSERT_EQUAL_UINT8_MESSAGE(0x72, SRF02_ADDR, "この個体は 0x72（工場出荷 0x70 ではない）");
 }
 
+void test_yaw_line_pin_is_a0() {
+  // Arduino の A0 はピン番号 14（Arduino.h を含まないので番号で縛る）
+  TEST_ASSERT_EQUAL_UINT8(14, YAW_LINE_PIN);
+}
+
+void test_yaw_line_thresholds_order() {
+  // ヒステリシスには ON > OFF が要る（仮値 600 / 400）
+  TEST_ASSERT_TRUE(YAW_LINE_ON_RAW > YAW_LINE_OFF_RAW);
+  TEST_ASSERT_EQUAL_INT(600, YAW_LINE_ON_RAW);
+  TEST_ASSERT_EQUAL_INT(400, YAW_LINE_OFF_RAW);
+  TEST_ASSERT_TRUE(YAW_LINE_WHITE_HIGH);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_half_step_sequence_has_eight_phases);
@@ -134,5 +147,7 @@ int main() {
   RUN_TEST(test_servo_ocr1a_always_within_top_and_monotonic);
   RUN_TEST(test_servo_ocr1a_from_us_never_exceeds_top);
   RUN_TEST(test_srf02_addr_is_this_unit);
+  RUN_TEST(test_yaw_line_pin_is_a0);
+  RUN_TEST(test_yaw_line_thresholds_order);
   return UNITY_END();
 }

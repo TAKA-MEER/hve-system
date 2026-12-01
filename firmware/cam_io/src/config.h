@@ -45,6 +45,15 @@ constexpr uint32_t SRF02_PERIOD_MS = 70;
 // I2C の時間切れ [µs]（仮。Wire.setWireTimeout に渡す。時間切れは st=1）
 constexpr uint32_t SRF02_WIRE_TIMEOUT_US = 25000;
 
+// ヨーの原点取りのホワイトラインセンサ（アナログ。DetailedDesign-yaw-home.md §1・§6・DetailedDesign-hardware.md §2.2）
+// A0（Arduino の A0。ピン番号は 14。Arduino.h を含まないので番号を書く）
+constexpr uint8_t YAW_LINE_PIN = 14;
+// 白で A0 の値が上がるか（仮。実機で Y 行の raw を見て決める）
+constexpr bool YAW_LINE_WHITE_HIGH = true;
+// 白さのしきい値（仮。実機で決める。ON は入る値・OFF は出る値）
+constexpr int YAW_LINE_ON_RAW = 600;
+constexpr int YAW_LINE_OFF_RAW = 400;
+
 #ifdef __AVR__
 #include <avr/wdt.h>
 // AVR のウォッチドッグの時間 [WDT の定数]（仮。loop が回るたびに叩く）
