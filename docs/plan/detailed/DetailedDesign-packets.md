@@ -82,6 +82,9 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 | `WP-CAM-18` | 17 | カメラモジュールの偽物のモードを外とつなぐ: `--lift HOST:PORT`・`POST /api/fake` の `ceiling.steady`・`yaw_zero`（[DetailedDesign.md](DetailedDesign.md) §4.8） | — | 不要（偽物のモード） |
 | `WP-VIDEO-06` | 17 | `hve_video` の偽物のモードに `--frame-url`（外から 1 枚ずつ取り込む。§4.8） | — | 不要（偽物のモード） |
 | `WP-LIFTUI-08` | 17 | **偽の昇降部 2 つが下端を自分で立てる**（下降で高さ 0 → `bottom`・`BOTTOM`・原点。2026-11-24 fk-system の申し送り） | — | 不要 |
+| `WP-IO-05` | 18 | **UNO にヨーの原点取りの白線**（A0・`YawLine`・`Y` に `wl`・`raw`・`W` 行。[-yaw-home.md](DetailedDesign-yaw-home.md) §1・§2） | — | 不要（実機の確認は管理担当） |
+| `WP-CAM-19` | 18 | **カメラモジュールがヨーの原点を自分で取る**（`W`・`Y` を読む・`YawHome`・探す・通るたびに直す・`yaw_rehome`・`state`・偽の白線。[-yaw-home.md](DetailedDesign-yaw-home.md) §2〜§5） | IO-05（取り決め） | 不要（偽物のモード） |
+| `WP-UI-07` | 18 | カメラモジュールの画面の「ヨーの原点を取り直す」ボタン・原点取りの表示・モックアップ・`docs/使い方.md` | CAM-19（取り決め） | 不要（偽物のモード） |
 
 **段階 5（2026-10-15 の設計変更）**: `WP-LIFTUI-02` と `WP-CAM-06` は取り決め（[-protocol.md](DetailedDesign-protocol.md) §2）が書いてあるので `WP-LIFT-06` と並べて進められる。**ただし `hold` の `duty` → `speed` は互換が無いので、3 つ揃えてから実機に入れる。**
 `WP-MEAS-01`（ストローク）で `LIFT_UM_PER_COUNT`（設計値は `WP-LIFT-09` で入れる）・速さの制御の係数・`LIFT_TOP_MM` を決める。
@@ -114,6 +117,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 **段階 17（2026-11-22。偽物のモードを外とつなぐ。fk-system のシミュレーション。[DetailedDesign.md](DetailedDesign.md) §4.8。同日に fk-system が形を確かめた）**: `WP-CAM-18` と `WP-VIDEO-06` は並べてよい。**偽物のモードだけの変更で、本物の経路・取り決めは変えない**（UnitV2・ESP32 への配備は要らない）。入ったら fk-system に知らせる。
 
 **段階 17（2026-11-24。fk-system の申し送り: fk は偽の昇降部を相手に下げ終われない）**: `WP-LIFTUI-08` だけ。道具と偽物だけで、ファーム・画面・プロトコルは変えない。マージしたら fk の実装管理担当に知らせる。
+
+**段階 18（2026-12-01。ヨーの原点取り。spec [Spec-ui.md](../spec/Spec-ui.md) §1.4・[-yaw-home.md](DetailedDesign-yaw-home.md)）**: `WP-IO-05` と `WP-CAM-19` は取り決め（§2 の行の形）が書いてあるので並べてよい。`WP-UI-07` は `WP-CAM-19` の取り決め（`yaw_rehome`・`state` の欄）で並べて始めてよいが、マージは `WP-CAM-19` のあと。**互換**: 古い `hve_camera` は 5 欄の `Y` を捨てて向きが読めなくなるので、**`WP-IO-05` と `WP-CAM-19` は揃えて実機に入れる**。新しい `hve_camera` は古い `Y` を読む（原点は探さず `NO_SENSOR`）。**実機に入ったら ss-system に知らせる**（原点は自動になり、起動後しばらくヨーが自分で回る・`yaw_home` の欄）。
 
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
@@ -836,3 +841,38 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   4. 上昇で 0 を離れても `bottom` を下ろさない
   5. 動いていない間に、裏口で立てた `bottom` を高さから計算し直して消す
 
+### `WP-IO-05` UNO にヨーの原点取りの白線
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §1・§2・§6、[-protocol.md](DetailedDesign-protocol.md) §5、[-hardware.md](DetailedDesign-hardware.md) §2.2
+- 作るもの: `io_core/yaw_line.{h,cpp}`（`YawLine`: 白さ・ヒステリシス・端と端の累計・起動直後は端にしない。Arduino.h を include しない）・`io_codec`（`Y` 行に `wl`・`raw`、`format_w_line`）・`IoController::format_y` の引数（`wl`・`raw` を受ける）・`main.cpp`（`loop()` のたびに A0 を読み、端なら `W` をすぐ送る。`Y` は今の周期のまま）・`config.h`（`YAW_LINE_*`）・`io_core_version` を上げる・`test/` に `YawLine` と行の試験
+- 受け入れ: `pio test -d firmware/cam_io -e native`・`pio run -d firmware/cam_io -e uno` が通る。次の変異がそれぞれ赤:
+  1. ヒステリシスを無くす（`ON` だけで両方向を判定）
+  2. `YAW_LINE_WHITE_HIGH` を無視する
+  3. 起動直後の最初の読みで端を出す
+  4. 端の累計に、端の前の呼び出しの累計を使う
+  5. `W` の `wl` を逆にする／`Y` に `wl`・`raw` を載せない
+  6. 最長の `Y`（`Y 4294967295 -2147483648 1 1023`）が `IO_LINE_MAX` で切られる（作れない）
+
+### `WP-CAM-19` カメラモジュールがヨーの原点を自分で取る
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) 全部、[-protocol-ss.md](DetailedDesign-protocol-ss.md) §2.1・§3・§5、[-power.md](DetailedDesign-power.md) §5（`touch()`）、[DetailedDesign.md](DetailedDesign.md) §4.8（偽物の裏口）
+- 作るもの: `uno_link.py`（`Y` の 3 欄・5 欄と `W` を読む）・`hw/base.py`・`hw/uno_hw.py`（`yaw_line()`・`take_yaw_line_edges()`。`B` で端を捨てる）・`hw/fake_hw.py`（偽の白線。§5）・`yaw_home.py`（`YawHome`: 組・幅・中間・補正・状態。時刻・入力を引数で受ける純粋な形にする）・`aim.py`（`YawTracker.set_origin_hs`・原点を捨てる）・`control.py`（`_step_axes` の優先に原点探しを入れる。探す指令で `touch()` しない・`mark_motion` する）・`app.py`（画面の WS の `yaw_rehome`。`yaw_zero` は画面の WS から外し `POST /api/fake` に残す・`state` に `yaw_home`・`yaw_home_shift_deg`・`yaw_line`・`yaw_line_raw`）・`module_port.py`（`/ws/module` の `state` に `yaw_home`・`yaw_home_shift_deg`）・`params.toml`（`yaw_home_*`。仮のものは `provisional` へ）・-names.md は済み
+- 受け入れ: `.venv38/bin/python -m pytest camera/tests` が通る。**偽の UNO（`fake_hw`）で、起動してから自分で回って `yaw_home: DONE`・`yaw_deg` が白線の中間で 0（`aim_yaw_tol_deg` 以内）になるまでを通しの試験で確かめる。**次の変異がそれぞれ赤（**呼び出し側で縛る**。`YawHome` の単体だけで縛らない）:
+  1. 中間でなく入った端を原点にする
+  2. 幅の確かめをしない（白線の上で引き返した組で原点を置く）
+  3. 画面がヨーを押しても探す指令が勝つ（画面の指令が `fake_hw` に届かない）
+  4. 操作が終わっても探し直さない／`yaw_home_resume_ms` を待たない
+  5. 省電力の間も探す
+  6. `yaw_home_max_travel_deg` を超えても止めない／`FAILED` から自分で探し直す
+  7. `DONE` のあと白線を通っても置き直さない
+  8. UNO の再起動（`yaw_epoch`）で探し直さない
+  9. `W` を取りこぼしたとき（`Y` の `wl` と食い違う）に古い入った端で組を作る
+  10. 探す指令で `touch()` する／`mark_motion` しない
+  11. `yaw_rehome` で原点を捨てない・ss を `PREEMPTED` にしない／`/ws/module` から受け付ける
+  12. 3 欄の `Y` で探し始める（`NO_SENSOR` にしない）
+
+### `WP-UI-07` 「ヨーの原点を取り直す」ボタンと原点取りの表示
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §4・§6、spec [Spec-ui.md](../spec/Spec-ui.md) §1.4
+- 作るもの: `camera/web/app.js`（「機体の前を 0° に」ボタンを「ヨーの原点を取り直す」に置き換え、`yaw_rehome` を送る・`state.yaw_home` が `SEARCHING`・`PAUSED` なら「原点を探しています」、`FAILED` なら「原点が見つからない（取り直しで探し直す）」、`NO_SENSOR` なら「原点のセンサが読めない」を出す・`yaw_line`・`yaw_line_raw` を設定画面か状態の欄に出す）・`index.html`・`style.css`・spec のモックアップ（[mockup/index.html](../spec/mockup/index.html)）・**`docs/使い方.md`**（ボタンの使い方と「起動するとヨーが自分で回って原点を取る」・偽物の裏口 `yaw_zero` は残る）
+- 受け入れ: `node --test camera/web/tests/web.test.js`・スクロール検査・`browser_paths.js` が、`main` で前から落ちるもの以外は通る。**変異**: ボタンで `yaw_rehome` を送らない（`yaw_zero` のまま）／`SEARCHING` で表示を出さない／`FAILED` を `SEARCHING` と同じ文言にする → 赤

@@ -65,7 +65,7 @@ ss の使い方: `yaw_zeroed` が `false`、または `boot_id` が変わった�
 
 ### 2.3 ss が持たないもの
 
-- **ヨーの原点合わせ（0° にする）は人だけ**（画面のボタン。spec Spec-ui §1.4）。ss からはできない。
+- **ヨーの原点の取り直しは人だけ**（画面のボタン。spec Spec-ui §1.4）。ss からはできない。**2026-12-01 から原点はカメラモジュールが白線のセンサで自分で取る**（[-yaw-home.md](DetailedDesign-yaw-home.md)）。向きが分からない間は、ss が回していなければ自分でヨーを回して探す。
 - ズーム（ss は静止画を使うので要らない）・設定の変更。
 
 ## 3. カメラモジュール → ss（`state`）
@@ -88,6 +88,7 @@ ss の使い方: `yaw_zeroed` が `false`、または `boot_id` が変わった�
 | `yaw_deg` | ヨーの向き（-180 以上 180 未満）。**原点を合わせる前と再起動のあとは `null`**。モータを回した量から数えるので、脱調するとずれる（spec Spec-ui §1.4） |
 | `pitch_min_deg`・`pitch_max_deg` | ピッチの可動範囲（`TARGET_RANGE` の境目。今は -60・45。下は 2026-11-25 の ss の要求。`params.toml`）。動かす前に読める（2026-11-16 ss の問い） |
 | `yaw_dps` | ヨーを `aim` で回す速さ（設定のヨーの初期値 [deg/s]。今は既定 10・設定の範囲 1〜30）。全周で 12〜36 s の見込み（実機で未測定） |
+| `yaw_home`・`yaw_home_shift_deg` | **原点取りの状態**（`DONE`・`SEARCHING`・`PAUSED`・`FAILED`・`NO_SENSOR`）と、最後に白線を通って原点を置き直した量 [°]（2026-12-01。[-yaw-home.md](DetailedDesign-yaw-home.md) §3・§4）。`SEARCHING` の間はカメラモジュールが自分でヨーを回している |
 | `yaw_zeroed` | 原点を合わせたか。**`aim` を送る前（持ち主でない間）も読める**ので、ss は `false` なら依頼を受けずに理由を付けて返せる（2026-11-16 ss の頼み） |
 | `owner` | `ui`（画面）／ `module`（`/ws/module` の接続）／ `null` |
 | `owner_name`・`owner_operator` | 昇降部と同じ（[-protocol-modules.md](DetailedDesign-protocol-modules.md) §4）。画面は `human` |
@@ -115,7 +116,7 @@ ss の使い方: `yaw_zeroed` が `false`、または `boot_id` が変わった�
 | --- | --- |
 | ss が動かしている間 | カメラモジュールの画面に `busy_label`（「画像認識で操作中」）を出す（昇降の表示と同じ）。**人の操作は拒否しない**（押せば取って代わる） |
 | 人がヨー・ピッチを押した | 画面が持ち主になる。ss の `aim` は `PREEMPTED`。ss はすぐ止まり、戻さずに手を離す（ss の決まり） |
-| ヨーの原点 | 画面に「ヨーの正面を 0° にする」ボタン（spec Spec-ui §1.4）。押すと `yaw_deg = 0`・`yaw_zeroed = true`。ss が動かしている間に押したら、ss の `aim` は `PREEMPTED` |
+| ヨーの原点 | **2026-12-01 から**: 画面に「ヨーの原点を取り直す」ボタン（spec Spec-ui §1.4）。押すと原点を捨てて自分で探し直す（`yaw_zeroed = false`・`yaw_home = SEARCHING`）。ss が動かしている間に押したら、ss の `aim` は `PREEMPTED`（[-yaw-home.md](DetailedDesign-yaw-home.md) §4）。それまでの「ヨーの正面を 0° にする」ボタンは無くした |
 | ヨーの向きの表示 | 画面にも `yaw_deg` を出すか（`H-A11` の残り）は画面の作業パケットで決める |
 
 ## 5.1 実装の形（2026-11-16。ss の確認のあと）
@@ -142,7 +143,7 @@ ss の使い方: `yaw_zeroed` が `false`、または `boot_id` が変わった�
 
 | もの | どこで |
 | --- | --- |
-| ヨーの原点を自動で取る方法 | spec `H-A11`（あとで） |
+| ヨーの原点を自動で取る方法 | **2026-12-01 に決めた**: [-yaw-home.md](DetailedDesign-yaw-home.md) |
 | `aim_cmd_timeout_ms`・`aim_yaw_tol_deg`・`snapshot_wake_wait_ms` の値 | 実機 |
 | カメラモジュールの名前を mDNS で引けるか | 実機 |
 | 静止画を 1 秒 5 枚で返したときの UnitV2 の負荷 | 実機（`WP-MEAS-07` と一緒に） |

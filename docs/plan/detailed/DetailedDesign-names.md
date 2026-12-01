@@ -381,6 +381,10 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | `SRF02_WIRE_TIMEOUT_US` | `config.h` | 25000 | **仮** |
 | `IO_WDT_TIMEOUT` | `config.h` | `WDTO_500MS` | **仮** |
 
+### 5.5 ヨーの原点取り（2026-12-01）
+
+**[-yaw-home.md](DetailedDesign-yaw-home.md) §6 の表が正本**（UNO の `YAW_LINE_*`・`YawLine`・`format_w_line`、`params.toml` の `yaw_home_*`、`state` の `yaw_home`・`yaw_home_shift_deg`・`yaw_line`・`yaw_line_raw`、画面の WS の `yaw_rehome`、`hw.yaw_line()`・`hw.take_yaw_line_edges()`、偽物の `FAKE_YAW_LINE_*`）。画面の WS の `yaw_zero` は廃止（`POST /api/fake` の `yaw_zero` は残る）。
+
 ## 6. 廃止した名前（使い直さない）
 
 | 名前 | 旧版の意味 | v2 での扱い |
