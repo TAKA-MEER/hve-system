@@ -36,7 +36,7 @@ from hve_camera.hw.base import (
     POWER_SETTLING,
     HardwareBase,
 )
-from hve_camera.uno_link import UnoClock, encode_io_cmd, encode_relax_cmd, parse_io_line
+from hve_camera.uno_link import UnoClock, encode_io_cmd, encode_relax_cmd, encode_yaw_line_cmd, parse_io_line
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +80,12 @@ class UnoHardware(HardwareBase):
         self._yaw_line: Optional[bool] = None
         self._yaw_line_raw: Optional[int] = None
         self._yaw_line_edges: list = []
+        #: UNO へ送る白線のしきい値（`set_yaw_line_thresholds` で置き換える。送信スレッドが周期で送る）
+        self._yaw_line_on_raw = 600
+        self._yaw_line_off_raw = 400
+        #: 次の送信スレッドの周期で `L` をすぐ送る印（置き換えた直後・`B` の直後用）と、最後に送った時刻
+        self._yaw_line_dirty = True
+        self._yaw_line_last_sent: Optional[float] = None
 
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._send_loop, name="hve-uno", daemon=True)
@@ -114,6 +120,8 @@ class UnoHardware(HardwareBase):
                 self._yaw_hs = None
                 self._yaw_epoch += 1
                 self._yaw_line_edges = []
+                # 再起動した UNO へしきい値をすぐ送り直す（yaw-home §8）
+                self._yaw_line_dirty = True
 
         gap_ms = float(self._params["ceiling_read_stale_ms"])
         idle_ms = None if self._last_drain_ms is None else now - self._last_drain_ms
@@ -221,6 +229,15 @@ class UnoHardware(HardwareBase):
             self._power_mode = mode
             self._save_pitch_deg = float(pitch_deg)
 
+    def set_yaw_line_thresholds(self, on_raw: int, off_raw: int) -> None:
+        """送るしきい値を置き換え、すぐ `L` を送る（送信スレッドが次の周期で送る）。"""
+        # 作れる行でなければ置き換えない（UNO は読めない行を捨てるだけだが、壊した値を送らない）
+        encode_yaw_line_cmd(int(on_raw), int(off_raw))
+        with self._lock:
+            self._yaw_line_on_raw = int(on_raw)
+            self._yaw_line_off_raw = int(off_raw)
+            self._yaw_line_dirty = True
+
     async def close(self) -> None:
         """送るスレッドを止めてシリアルを閉じる。"""
         self._stop.set()
@@ -262,8 +279,9 @@ class UnoHardware(HardwareBase):
         return rows
 
     def _send_loop(self) -> None:
-        """`io_cmd_period_ms` ごとに `M` 行（省電力の `saving` では `R` 行）を送る。止まっている間も送る（生存確認を兼ねる）。"""
+        """`io_cmd_period_ms` ごとに `M` 行（省電力の `saving` では `R` 行）を送る。止まっている間も送る（生存確認を兼ねる）。`L` 行は `yaw_line_send_period_ms` ごと・置き換えた直後・`B` の直後に送る（`R` の間も）。"""
         period_s = float(self._params["io_cmd_period_ms"]) / 1000.0
+        yaw_period_s = float(self._params.get("yaw_line_send_period_ms", 1000)) / 1000.0
         while not self._stop.is_set():
             started = time.monotonic()
             with self._lock:
@@ -273,6 +291,14 @@ class UnoHardware(HardwareBase):
                 yaw_hsps = self._yaw_hsps
                 seq = self._seq
                 self._seq = (self._seq + 1) % 65536
+                yaw_on = self._yaw_line_on_raw
+                yaw_off = self._yaw_line_off_raw
+                yaw_dirty = self._yaw_line_dirty
+                last_sent = self._yaw_line_last_sent
+                yaw_due = yaw_dirty or last_sent is None or (started - last_sent) >= yaw_period_s
+                if yaw_due:
+                    self._yaw_line_dirty = False
+                    self._yaw_line_last_sent = started
             try:
                 if mode == POWER_SAVING:
                     line = encode_relax_cmd(seq)
@@ -286,6 +312,17 @@ class UnoHardware(HardwareBase):
                     self._serial.write((line + "\n").encode("ascii"))
                 except Exception as exc:  # noqa: BLE001 - 送れなくてもスレッドは止めない
                     log.warning("UART の行を送れない: %s", exc)
+            if yaw_due:
+                try:
+                    yaw_line = encode_yaw_line_cmd(yaw_on, yaw_off)
+                except ValueError as exc:
+                    log.error("UART の行を作れない: %s", exc)
+                    yaw_line = ""
+                if yaw_line:
+                    try:
+                        self._serial.write((yaw_line + "\n").encode("ascii"))
+                    except Exception as exc:  # noqa: BLE001 - 送れなくてもスレッドは止めない
+                        log.warning("UART の行を送れない: %s", exc)
             remaining = period_s - (time.monotonic() - started)
             if remaining > 0:
                 self._stop.wait(remaining)
