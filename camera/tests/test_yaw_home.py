@@ -21,7 +21,7 @@ from hve_camera.hw.fake_lift import FakeLift
 from hve_camera.uno_link import parse_io_line
 from tests.cam_support import PARAMS, SETTINGS, ManualClock, RecordingVideoZoom
 from tests.test_app import Rig
-from tests.test_uno_hw import FakeSerial
+from tests.test_uno_hw import FakeSerial, make_hw
 
 #: 試験の 1 周 4096 半ステップ。1 半ステップは約 0.088°
 HS_PER_DEG = 4096 / 360
@@ -209,6 +209,68 @@ async def test_search_starts_paused_and_needs_resume_delay() -> None:
             break
     assert item.loop.yaw_home.state == "SEARCHING"
     assert item.hw.yaw_running
+
+
+async def test_screen_yaw_right_wins_over_searching_with_its_own_speed() -> None:
+    """探している最中に画面のヨー（逆向き・画面の速さ）を押したら、探す指令ではなく画面の指令が偽の UNO へ出る。
+
+    優先は画面 → ss の `aim` → 原点探し。探す向き（左）・探す速さ（`yaw_home_dps`）で回していたら変異。
+    """
+    item = Loop()
+    await item.prime_searching()
+    # 探し始めは左・`yaw_home_dps`（10 deg/s）で回っている
+    search_steps = 10 * 4096 / 360
+    item.loop.hold("yaw_right", 30)
+    await item.step()
+    assert item.loop.yaw_home.state == "PAUSED"
+    last = item.hw.yaw_history[-1]
+    assert last is not None and last[1] == "right", "画面の向き（右）で回す（探す向きは左）"
+    assert abs(last[0] - 30 * 4096 / 360) < 1, "画面の速さ（30 deg/s）で回す"
+    assert abs(last[0] - search_steps) > 100, "探す速さ（`yaw_home_dps`）ではない"
+    item.loop.release()
+
+
+async def test_uno_hw_collects_white_line_edges_and_line_state() -> None:
+    """実物の UNO の読み取りが `W` の端を捨てない（変異で `append` を `pass` にすると赤）。
+
+    `take_yaw_line_edges()` が `(wl, hs, epoch)` を順に返して空になること、`B` のあとは捨てられていること、
+    5 欄 `Y` で `yaw_line()`／`yaw_line_raw()` が読め、3 欄 `Y` で `None` になること。
+    """
+    clock = ManualClock(start_ms=10000.0)
+    serial = FakeSerial()
+    hw = make_hw(clock, serial)
+    try:
+        serial.feed("W 1000 1 340\n")
+        serial.feed("W 1100 0 510\n")
+        await hw.read_ceiling()  # 受信バッファを全部読み出す
+        assert hw.take_yaw_line_edges() == [(True, 340, 0), (False, 510, 0)]
+        assert hw.take_yaw_line_edges() == [], "取り出したら空になる"
+
+        # `B`（再起動）の前の端は捨てる。`B` のあとの端は新しい世代の epoch で積む
+        serial.feed("W 1200 1 100\n")
+        serial.feed("B 1300 hve_cam_io\n")
+        await hw.read_ceiling()
+        assert hw.yaw_epoch() == 1
+        assert hw.take_yaw_line_edges() == [], "`B` の前の端は捨てる"
+        serial.feed("W 1400 0 50\n")
+        await hw.read_ceiling()
+        assert hw.take_yaw_line_edges() == [(False, 50, 1)]
+
+        # 5 欄 `Y` で白線を読む。3 欄 `Y` が来たら `None` に戻る
+        serial.feed("Y 1500 -340 1 800\n")
+        await hw.read_ceiling()
+        assert hw.yaw_line() is True
+        assert hw.yaw_line_raw() == 800
+        serial.feed("Y 1600 -340 0 200\n")
+        await hw.read_ceiling()
+        assert hw.yaw_line() is False
+        assert hw.yaw_line_raw() == 200
+        serial.feed("Y 1700 -340\n")
+        await hw.read_ceiling()
+        assert hw.yaw_line() is None
+        assert hw.yaw_line_raw() is None
+    finally:
+        await hw.close()
 
 
 async def test_searching_sleeps_while_power_saving() -> None:
