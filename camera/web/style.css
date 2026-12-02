@@ -98,7 +98,7 @@ main{flex:1;min-height:0;display:grid;gap:var(--gap);padding:var(--gap);
 
 @container (max-width:200px){.card h2 .ttl{display:none}}
 .card h2 .yawrehome{padding:0 6px;font-size:11px;line-height:15px;margin:-1px 0;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.yawhome{flex:none;margin:0;font-size:11px;line-height:14px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.yawhome{flex:none;margin:-5px 0 0;font-size:11px;line-height:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .hold{display:flex;align-items:center;justify-content:center;gap:6px;min-height:0;border-radius:var(--r);border:1px solid var(--bd-hi);
   background:var(--ctrl);font-size:clamp(14px,2.4vh,20px);font-weight:700;cursor:pointer;touch-action:none;padding:0}

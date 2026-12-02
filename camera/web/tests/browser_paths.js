@@ -760,6 +760,9 @@ test('16 省電力中は重ね表示を出し、押すと touch を送る（静�
 
 /* --- 17. ヨーの原点・向き・ss が動かしている間の表示（WP-UI-06）・原点取りの表示（WP-UI-07） ------------------ */
 test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し直して原点を取る・向きは原点の前は「—」・busy_label を出す・原点取りの表示を出す', async (browser) => {
+  // 前の試験（7 の io_lost）のあと、偽の UNO は天井の値を入れ直すまで行を返さず IO_LOST が残り、原点探しが PAUSED のままになる（18 と同じ）。先に直す
+  await postFake({io_lost: false});
+  const stopCeiling = keepCeiling();
   const {page, errors, cleanup} = await openScreen(browser);
   try {
     // 実物のサーバーまで通す: 押すと原点を捨てて探し直し、向きが分からなくなって（SEARCHING）、また原点が取れる
@@ -823,6 +826,7 @@ test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し�
     assert.equal(result.busyText, '画像認識で操作中');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
+    stopCeiling();
     await cleanup();
   }
 });
