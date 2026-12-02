@@ -24,11 +24,16 @@ CLine = Tuple[str, int, int, int]
 #: `parse_io_line()` が返す `B` 行。`(種別, uno_ms, fw)`。
 BLine = Tuple[str, int, str]
 
-#: `parse_io_line()` が返す `Y` 行。`(種別, uno_ms, yaw_hs)`。`yaw_hs` はヨーの半ステップの累計（符号つき 32 bit）。
+#: `parse_io_line()` が返す `Y` 行（古い UNO）。`(種別, uno_ms, yaw_hs)`。`yaw_hs` はヨーの半ステップの累計（符号つき 32 bit）。
 YLine = Tuple[str, int, int]
+#: `parse_io_line()` が返す拡張 `Y` 行（白線つき）。`(種別, uno_ms, yaw_hs, wl, raw)`。`wl` は今の白線の状態（`1`＝白・`0`＝白でない）、`raw` は A0 の生の値。
+YLineWithLine = Tuple[str, int, int, int, int]
+#: `parse_io_line()` が返す `W` 行（白線の端）。`(種別, uno_ms, wl, yaw_hs)`。`wl` は変わったあとの状態、`yaw_hs` は変わった瞬間の累計。
+WLine = Tuple[str, int, int, int]
+YLineAny = Union[YLine, YLineWithLine]
 
 #: `parse_io_line()` の戻り値。読めない行は `None`。
-IoLine = Union[CLine, BLine, YLine, None]
+IoLine = Union[CLine, BLine, YLineAny, WLine, None]
 
 
 def encode_io_cmd(seq: int, pitch_ddeg: int, yaw_hsps: int) -> str:
@@ -56,12 +61,14 @@ def encode_relax_cmd(seq: int) -> str:
 _LEADING_JUNK = "".join(chr(c) for c in range(0x20)) + "\x7f"
 
 
-def parse_io_line(line: object) -> Union[CLine, BLine, YLine, None]:
-    """`C`・`B`・`Y` 行を読む。読めたらタプル、読めなければ `None`。
+def parse_io_line(line: object) -> Union[CLine, BLine, YLineAny, WLine, None]:
+    """`C`・`B`・`Y`・`W` 行を読む。読めたらタプル、読めなければ `None`。
 
     `C <uno_ms> <st> <cm>` → `("C", uno_ms, st, cm)`、
     `B <uno_ms> <fw>` → `("B", uno_ms, fw)`、
-    `Y <uno_ms> <yaw_hs>` → `("Y", uno_ms, yaw_hs)`（[-protocol.md](../../docs/plan/detailed/DetailedDesign-protocol.md) §5）。
+    `Y <uno_ms> <yaw_hs>` → `("Y", uno_ms, yaw_hs)`（古い UNO。白線は読めない）、
+    `Y <uno_ms> <yaw_hs> <wl> <raw>` → `("Y", uno_ms, yaw_hs, wl, raw)`（白線つき。[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §2）、
+    `W <uno_ms> <wl> <yaw_hs>` → `("W", uno_ms, wl, yaw_hs)`（白線の端）。
     `M` 行（UnitV2 から Arduino への向き）や形の違う行は `None`。
     """
     if not isinstance(line, str):
@@ -79,7 +86,7 @@ def parse_io_line(line: object) -> Union[CLine, BLine, YLine, None]:
         if not 0 <= uno_ms <= 4294967295:
             return None
         return ("C", uno_ms, st, cm)
-    if parts[0] == "Y" and len(parts) == 3:
+    if parts[0] == "Y" and len(parts) in (3, 5):
         numbers = _take_ints(parts[1:3])
         if numbers is None:
             return None
@@ -88,7 +95,31 @@ def parse_io_line(line: object) -> Union[CLine, BLine, YLine, None]:
             return None
         if not -2147483648 <= yaw_hs <= 2147483647:
             return None
-        return ("Y", uno_ms, yaw_hs)
+        if len(parts) == 3:
+            return ("Y", uno_ms, yaw_hs)
+        extra = _take_ints(parts[3:5])
+        if extra is None:
+            return None
+        wl, raw = extra
+        if wl not in (0, 1) or not 0 <= raw <= 1023:
+            return None
+        return ("Y", uno_ms, yaw_hs, wl, raw)
+    if parts[0] == "W" and len(parts) == 4:
+        numbers = _take_ints(parts[1:2])
+        if numbers is None:
+            return None
+        (uno_ms,) = numbers
+        if not 0 <= uno_ms <= 4294967295:
+            return None
+        rest = _take_ints(parts[2:4])
+        if rest is None:
+            return None
+        wl, yaw_hs = rest
+        if wl not in (0, 1):
+            return None
+        if not -2147483648 <= yaw_hs <= 2147483647:
+            return None
+        return ("W", uno_ms, wl, yaw_hs)
     if parts[0] == "B" and len(parts) == 3:
         numbers = _take_ints(parts[1:2])
         if numbers is None:

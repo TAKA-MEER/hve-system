@@ -19,6 +19,14 @@ from hve_camera.hw.base import POWER_ACTIVE, POWER_MODES, HardwareBase
 #: 時計の型。`Callable[[], float]`。ms を返す。
 Clock = Callable[[], float]
 
+#: 偽の白線の中心の累計（起動から左へ 60° 相当。[-yaw-home.md](../../../docs/plan/detailed/DetailedDesign-yaw-home.md) §5）
+FAKE_YAW_LINE_CENTER_HS = 683
+#: 偽の白線の幅の累計（15° 相当）
+FAKE_YAW_LINE_WIDTH_HS = 171
+#: 偽の白線の A0 の生の値（白のとき・白でないとき）
+FAKE_YAW_LINE_RAW_WHITE = 800
+FAKE_YAW_LINE_RAW_DARK = 200
+
 
 class FakeHardware(HardwareBase):
     """記録だけするハードウェア。"""
@@ -54,18 +62,76 @@ class FakeHardware(HardwareBase):
         self._yaw_hsps = 0.0
         self._yaw_at_ms = clock()
         self._yaw_epoch = 0
+        #: 偽の白線（中心・幅の累計）と、入った・出た瞬間の端
+        self._line_center_hs = float(FAKE_YAW_LINE_CENTER_HS)
+        self._line_width_hs = float(FAKE_YAW_LINE_WIDTH_HS)
+        self._yaw_line_edges: list = []
 
     # --- 偽の UNO のヨーの累計 -------------------------------------------------------------------------
 
+    def _line_on(self, total: float) -> bool:
+        """累計 `total` の一周した位置が白線の上か（ヒステリシスは持たない）。"""
+        period = 4096.0
+        pos = total % period
+        half = self._line_width_hs / 2.0
+        start = (self._line_center_hs - half) % period
+        end = (self._line_center_hs + half) % period
+        if start <= end:
+            return start <= pos <= end
+        return pos >= start or pos <= end
+
     def _integrate_yaw(self) -> None:
-        """前回から今までの時計の進みぶん、今の速さで累計を進める（速さは区間の中で一定）。"""
+        """前回から今までの時計の進みぶん、今の速さで累計を進める。白線の端は線形に補間した境目の値で積む。"""
         now = self._clock()
+        previous = self._yaw_total
         self._yaw_total += self._yaw_hsps * (now - self._yaw_at_ms) / 1000.0
         self._yaw_at_ms = now
+        self._note_line_crossing(previous, self._yaw_total)
+
+    def _note_line_crossing(self, previous: float, current: float) -> None:
+        """区間のまわりで白線の状態が変わった瞬間の累計を端として積む。"""
+        if previous == current:
+            return
+        was = self._line_on(previous)
+        is_now = self._line_on(current)
+        if was == is_now:
+            return
+        period = 4096.0
+        half = self._line_width_hs / 2.0
+        lo = min(previous, current)
+        hi = max(previous, current)
+        # 区間の中の境目（中心 ± 半幅。周回ぶん足す）で、区間の内にいるものを順番に取る
+        boundaries = []
+        for base in (self._line_center_hs - half, self._line_center_hs + half):
+            turn = int((lo - base) // period) - 1
+            while base + turn * period <= hi:
+                point = base + turn * period
+                if lo <= point <= hi:
+                    boundaries.append(point)
+                turn += 1
+        boundaries.sort(reverse=current < previous)
+        for point in boundaries:
+            self._yaw_line_edges.append((is_now, int(round(point)), self._yaw_epoch))
+        if not boundaries:
+            self._yaw_line_edges.append((is_now, int(round(current)), self._yaw_epoch))
 
     def yaw_hs_total(self) -> int | None:
         self._integrate_yaw()
         return int(round(self._yaw_total))
+
+    def yaw_line(self) -> bool | None:
+        """いまの白線の状態（偽物の白線では常に対応付く）。"""
+        self._integrate_yaw()
+        return self._line_on(self._yaw_total)
+
+    def yaw_line_raw(self) -> int | None:
+        """偽の A0 の生の値（白のときは高く・白でないときは低い）。"""
+        return FAKE_YAW_LINE_RAW_WHITE if self._line_on(self._yaw_total) else FAKE_YAW_LINE_RAW_DARK
+
+    def take_yaw_line_edges(self) -> list:
+        """積んだ端を取り出して空にする。"""
+        edges, self._yaw_line_edges = self._yaw_line_edges, []
+        return edges
 
     def yaw_epoch(self) -> int:
         return self._yaw_epoch
@@ -74,11 +140,12 @@ class FakeHardware(HardwareBase):
         return self.power_mode
 
     def reboot_uno(self) -> None:
-        """偽の UNO が再起動した（`B` 行を送った）ことにする。累計は 0 から数え直す。"""
+        """偽の UNO が再起動した（`B` 行を送った）ことにする。累計は 0 から数え直す。積んだ端は捨てる。"""
         self._yaw_total = 0.0
         self._yaw_hsps = 0.0
         self._yaw_at_ms = self._clock()
         self._yaw_epoch += 1
+        self._yaw_line_edges = []
 
     # --- 外から天井の読み値を差し替える ----------------------------------------------------------
 

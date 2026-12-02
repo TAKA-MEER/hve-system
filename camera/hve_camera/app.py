@@ -16,7 +16,8 @@
 4. **`POST /api/fake` は偽物のモードのときだけ存在させる。**（偽物でなければ 404）
 5. **ss-system の口（`/ws/module`・`GET /api/snapshot`。[DetailedDesign-protocol-ss.md](../../docs/plan/detailed/DetailedDesign-protocol-ss.md)）。**
    持ち主は画面の `hold` と `/ws/module` の `aim` で 1 つ（`ModulePort`）。`aim`・静止画の要求は `touch()` を呼ぶ。
-   ヨーの原点は人だけが画面の WS の `yaw_zero` で合わせる（`/ws/module` からは受けない）。
+   ヨーの原点はカメラモジュールが白線のセンサで自分で取る（`YawHome`）。画面の WS は `yaw_rehome`（取り直し）だけ受け、
+   画面の WS の `yaw_zero` は受けない。`POST /api/fake` の `yaw_zero` は残る（`/ws/module` からは受けない）。
 6. **外し忘れの省電力（[DetailedDesign-power.md](../../docs/plan/detailed/DetailedDesign-power.md)）。**
    `touch()` を呼ぶのは画面の WS の `hold`・`release`・`zoom`・`touch` と `PUT /api/settings` **だけ**
    （画面を開く・映像の接続・状態を読むだけでは呼ばない）。`control_step()` のたびに `IdlePower.step()` を回し、
@@ -240,6 +241,12 @@ class CameraApp:
         #: 今押している操作の、画面（`None` は「押していない」）
         self._owner: web.WebSocketResponse | None = None
 
+        #: 起動ごとに変わる文字列（ss は変わったら再起動したと知る）と、起動した時刻
+        self._boot_id = uuid.uuid4().hex[:16]
+        self._start_ms = clock()
+        self._state_seq = 0
+        #: ヨーの向き（原点はカメラモジュールが白線で自分で取る）と、ss-system の口
+        self.yaw = YawTracker(hw, params)
         self.control = ControlLoop(
             hw,
             lift,
@@ -248,15 +255,9 @@ class CameraApp:
             clock=clock,
             video_zoom=video_zoom,
             fake=fake,
+            yaw_tracker=self.yaw,
         )
         self._task: asyncio.Task[None] | None = None
-
-        #: 起動ごとに変わる文字列（ss は変わったら再起動したと知る）と、起動した時刻
-        self._boot_id = uuid.uuid4().hex[:16]
-        self._start_ms = clock()
-        self._state_seq = 0
-        #: ヨーの向き（原点は人だけが合わせる）と、ss-system の口
-        self.yaw = YawTracker(hw, params)
         self.port = ModulePort(
             control=self.control,
             yaw=self.yaw,
@@ -366,6 +367,9 @@ class CameraApp:
         state["yaw_deg"] = self._yaw_deg_rounded()
         state["yaw_zeroed"] = self.yaw.zeroed()
         state["busy_label"] = self.port.busy_label()
+        # ヨーの原点取り（`yaw_home` から。`yaw_line`・`yaw_line_raw` は `build_state()` が入れる）
+        state["yaw_home"] = self.control.yaw_home_state
+        state["yaw_home_shift_deg"] = self.control.yaw_home_shift_deg
         payload = json.dumps(state, ensure_ascii=False)
         for ws in list(self._clients):
             try:
@@ -407,6 +411,8 @@ class CameraApp:
             "yaw_deg": self._yaw_deg_rounded(),
             "yaw_dps": self._settings["yaw"]["init"],
             "yaw_zeroed": self.yaw.zeroed(),
+            "yaw_home": self.control.yaw_home_state,
+            "yaw_home_shift_deg": self.control.yaw_home_shift_deg,
             "owner": owner,
             "owner_name": owner_name,
             "owner_operator": owner_operator,
@@ -471,7 +477,7 @@ class CameraApp:
 
         kind = data.get("t")
         # **操作の入口だけが `touch()` を呼ぶ**（画面を開く・映像の接続・状態を読むだけでは呼ばない）
-        if kind in ("hold", "release", "zoom", "touch", "yaw_zero", "lift_goto"):
+        if kind in ("hold", "release", "zoom", "touch", "yaw_rehome", "lift_goto"):
             await self._touch()
         if kind == "touch":
             return  # 静止画のボタンなど。`hve_camera` に操作を知らせるだけ
@@ -493,8 +499,8 @@ class CameraApp:
                 self._owner = None
                 self.control.release()
             return
-        if kind == "yaw_zero":
-            await self._do_yaw_zero()
+        if kind == "yaw_rehome":
+            await self._do_yaw_rehome()
             return
         if kind == "zoom":
             await self.control.set_zoom(data.get("level"))
@@ -508,19 +514,36 @@ class CameraApp:
             self.control.release()
 
     async def _do_yaw_zero(self) -> bool:
-        """ヨーの原点合わせ（画面の WS の `yaw_zero` と `POST /api/fake` の `yaw_zero` で共有）。
+        """ヨーの原点合わせ（`POST /api/fake` の `yaw_zero`。画面の WS の `yaw_zero` は受けない）。
 
         原点合わせ・`mark_motion`・ss が持ち主なら `PREEMPTED` を 1 か所にまとめる
         （どちらかが欠けたらシミュレーションで見え方がずれる）。
         累計がまだ来ていなければ何もせず `False`（`POST /api/fake` は 400 にする）。
+        合わせたら原点取りも `DONE` にする（[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §4 の偽物の裏口）。
         """
         # ヨーの原点合わせは人だけ（`/ws/module` からは受けない）。ss が持ち主の間なら `PREEMPTED`
         if self.yaw.zero():
+            if self.control.yaw_home is not None:
+                self.control.yaw_home.note_zeroed()
             self.control.mark_motion()
             await self.port.preempt_by_ui()
             return True
         log.warning("ヨーの累計がまだ来ていないので原点を合わせられない")
         return False
+
+    async def _do_yaw_rehome(self) -> None:
+        """ヨーの原点を取り直す（画面の WS の `yaw_rehome`。[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §4）。
+
+        原点を捨て（`yaw_zeroed: false`・`yaw_deg: null`）、`FAILED` も解いて `SEARCHING` から始める。
+        `touch()`（呼び出し側が呼ぶ）・`mark_motion`・ss が持ち主なら `PREEMPTED`（今の `yaw_zero` と同じ扱い）。
+        `/ws/module` からは受けない（`ModulePort` は知らない種類として捨てる）。
+        """
+        if self.control.yaw_home is not None:
+            self.control.yaw_home.rehome()
+        else:
+            self.yaw.drop_origin()
+        self.control.mark_motion()
+        await self.port.preempt_by_ui()
 
     # --- ss-system の口 ---------------------------------------------------------------------------
 

@@ -26,11 +26,13 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Mapping, Optional
 
+from hve_camera.aim import YawTracker
 from hve_camera.axes import clamp_speed, pitch_step, yaw_step_rate
 from hve_camera.ceiling import CeilingReading, CeilingStatus
 from hve_camera.hw.base import POWER_ACTIVE, HardwareBase
 from hve_camera.lift_link import LiftPort
 from hve_camera.pitch_backlash import PitchBacklash
+from hve_camera.yaw_home import YawHome
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +89,7 @@ class ControlLoop:
         clock: Clock,
         video_zoom: Any,
         fake: bool = False,
+        yaw_tracker: YawTracker | None = None,
     ) -> None:
         self._hw = hw
         self._lift = lift
@@ -95,6 +98,10 @@ class ControlLoop:
         self._clock = clock
         self._video_zoom = video_zoom
         self._fake = fake
+        #: ヨーの原点を白線で自分で取る状態機械。ヨーの向きを数えていないとき（試験など）は `None`
+        self.yaw_home = (
+            YawHome(hw, yaw_tracker, params) if yaw_tracker is not None else None
+        )
 
         #: 最後に届いた `hold` の軸。`None` は「押していない」
         self._axis: Optional[str] = None
@@ -502,6 +509,9 @@ class ControlLoop:
             await self._hw.set_pitch(cmd)
             self._last_pitch_cmd = cmd
 
+        # ヨーの指令の優先は **画面 → ss の `aim` → 原点探し → 止める**。原点探しの判定（画面・`aim` の操作で `PAUSED`）は毎周期回す
+        searching = self._yaw_home_searching(axis, mode, now)
+
         if axis in _YAW_AXES:
             steps_per_s, direction = yaw_step_rate(speed, axis, self._params)
             self.mark_motion()
@@ -509,9 +519,31 @@ class ControlLoop:
         elif self._aim_yaw_dps != 0.0:
             # `aim` が回している間は止めない（画面が押していない間だけここに来る）
             await self._apply_aim_yaw()
+        elif searching:
+            # 原点探しが回している（`touch()` は呼ばない。`mark_motion()` は呼ぶ）
+            sign = int(self._params["yaw_home_sign"])
+            home_axis = "yaw_left" if sign > 0 else "yaw_right"
+            steps_per_s, direction = yaw_step_rate(float(self._params["yaw_home_dps"]), home_axis, self._params)
+            self.mark_motion()
+            await self._hw.drive_yaw(steps_per_s, direction)
         else:
             # 離している間はコイルの電流を切る（stop_yaw の責務）
             await self._hw.stop_yaw()
+
+    def _yaw_home_searching(self, axis: Optional[str], power_mode: str, now: float) -> bool:
+        """原点探しの判定を回し、**回すべきか**を返す（回す指令は呼び出し側が出す）。"""
+        if self.yaw_home is None:
+            return False
+        return self.yaw_home.update(
+            now,
+            self._hw.yaw_hs_total(),
+            self._hw.yaw_line(),
+            self._hw.take_yaw_line_edges(),
+            self._hw.yaw_epoch(),
+            op_paused=axis in _YAW_AXES or self._aim_yaw_dps != 0.0,
+            io_ok=not self._io_lost(now),
+            saving=power_mode != POWER_ACTIVE,
+        )
 
     # --- 画面へ配る state ------------------------------------------------------------------------
 
@@ -578,6 +610,11 @@ class ControlLoop:
             },
             "pitch_deg": round(self._pitch.target, 3),
             "zoom": self._zoom,
+            #: ヨーの原点取り（`state.yaw_home`・`yaw_home_shift_deg`・白線。[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §4・§6）
+            "yaw_home": self.yaw_home_state,
+            "yaw_home_shift_deg": self.yaw_home_shift_deg,
+            "yaw_line": self.yaw_line,
+            "yaw_line_raw": self.yaw_line_raw,
             # 画面は映像（hve_video）の URL を組み立てるのにこのポートが要る（protocol §2.4）
             "video_port": int(self._params["video_port"]),
             #: 「目標の高さへ」「下端へ」の最後の状態（§4.1）。無いときは `None`
@@ -590,6 +627,26 @@ class ControlLoop:
             "fake": self._fake,
             "clients": clients,
         }
+
+    @property
+    def yaw_home_state(self) -> str:
+        """原点取りの状態（`state.yaw_home`）。ヨーの向きを数えていないときは `NO_SENSOR`。"""
+        return self.yaw_home.state if self.yaw_home is not None else "NO_SENSOR"
+
+    @property
+    def yaw_home_shift_deg(self) -> float | None:
+        """最後に原点を置き直した量 [°]（`state.yaw_home_shift_deg`）。"""
+        return self.yaw_home.shift_deg if self.yaw_home is not None else None
+
+    @property
+    def yaw_line(self) -> bool | None:
+        """いまの白線の状態（`state.yaw_line`）。読めないときは `None`。"""
+        return self._hw.yaw_line()
+
+    @property
+    def yaw_line_raw(self) -> int | None:
+        """いまの A0 の生の値（`state.yaw_line_raw`）。読めないときは `None`。"""
+        return self._hw.yaw_line_raw()
 
     def _io_lost(self, now_ms: float) -> bool:
         """Arduino から行が来ないか（`io_lost_ms`）。まだ 1 行も来ていなければ `True`。"""
