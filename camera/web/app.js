@@ -15,7 +15,8 @@
    3. **速度スライダーの位置は保存しない。**画面を開くたびに設定の初期値から
       始める（spec §1）。
    4. **スライダーの値は保存しない。ヨーの向きは `state.yaw_deg`（原点の前は null）をそのまま出し、
-      原点は人が「機体の前を 0° に」で `yaw_zero` を送って合わせる**（spec §1.4・§2。WP-UI-06）。
+      原点はカメラモジュールが自分で取る（spec §1.4・yaw-home §4。WP-UI-07）。
+      取り直しは「ヨーの原点を取り直す」で `yaw_rehome` を送る。**
    ============================================================ */
 
 /* --- 画面が使う値（names §5。仮値） --- */
@@ -119,9 +120,28 @@ function powerText(power) {
   return power && power.mode === 'saving' ? POWER_SAVING_TEXT : null;
 }
 
-/** 送る `yaw_zero` の JSON。**原点（機体の前）を今の向きに合わせる**（人だけが送れる。DetailedDesign-protocol-ss.md §5） */
-function yawZeroMessage() {
-  return {t: 'yaw_zero'};
+/** 送る `yaw_rehome` の JSON。**ヨーの原点を捨てて探し直す**（人だけが送れる。yaw-home §4） */
+function yawRehomeMessage() {
+  return {t: 'yaw_rehome'};
+}
+
+/**
+ * ヨーの原点取りの表示（`state.yaw_home`）。探している間・見つからないとき・センサが読めないときだけ出す。
+ * 取れたあと（`DONE`）と古いアプリ（欄が無い）では何も出さない。
+ */
+function yawHomeText(yawHome) {
+  if (yawHome === 'SEARCHING' || yawHome === 'PAUSED') return '原点を探しています';
+  if (yawHome === 'FAILED') return '原点が見つからない（取り直しで探し直す）';
+  if (yawHome === 'NO_SENSOR') return '原点のセンサが読めない';
+  return null;
+}
+
+/** 白線の状態と生の値の表示（`state.yaw_line`・`yaw_line_raw`）。どちらも無い（古いアプリ・読めない）ときは出さない */
+function yawLineText(yawLine, yawLineRaw) {
+  const raw = typeof yawLineRaw === 'number' && isFinite(yawLineRaw) ? ` raw ${yawLineRaw}` : '';
+  if (yawLine === true) return `白線 白${raw}`;
+  if (yawLine === false) return `白線 黒${raw}`;
+  return raw ? `白線 ?${raw}` : null;
 }
 
 /**
@@ -740,6 +760,9 @@ function render() {
   $('cP').textContent = `↕ ${Math.round(Number(state.pitch_deg))}°`;
   const yaw = yawText(state.yaw_deg);
   $('osdY').textContent = `ヨー ${yaw}`;
+  const yawHomeLine = [yawHomeText(state.yaw_home), yawLineText(state.yaw_line, state.yaw_line_raw)].filter(Boolean).join(' ');
+  $('yawHome').style.display = yawHomeLine ? '' : 'none';
+  $('yawHome').textContent = yawHomeLine;
   const busy = busyText(state.busy_label);
   $('osdBusy').style.display = busy !== null ? '' : 'none';
   $('osdBusy').textContent = busy || '';
@@ -841,8 +864,8 @@ function initApp() {
     applySettings(event.detail);
   });
 
-  // 原点（機体の前）を今の向きに合わせる。ss が動かしている間に押しても拒否しない（ss の aim は PREEMPTED になる）
-  $('yawZero').addEventListener('click', () => send(yawZeroMessage()));
+  // ヨーの原点を取り直す（原点を捨てて探し直す。ss が動かしている間に押しても拒否しない）
+  $('yawRehome').addEventListener('click', () => send(yawRehomeMessage()));
 
   // 静止画は hve_video へ直接取りに行くので、カメラ部には `touch` で操作を知らせる
   $('snapBtn').addEventListener('click', () => {
@@ -891,7 +914,7 @@ if (typeof document !== 'undefined') initApp();
 
 if (typeof module === 'object' && module !== null) {
   module.exports = {
-    holdMessage, releaseMessage, zoomMessage, touchMessage, powerText, yawZeroMessage, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
+    holdMessage, releaseMessage, zoomMessage, touchMessage, powerText, yawRehomeMessage, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,

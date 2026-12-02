@@ -50,8 +50,8 @@ test('touch の JSON と省電力の重ね表示（DetailedDesign-power.md §6�
   assert.equal(app.powerText({}), null);
 });
 
-test('yaw_zero の JSON・ヨーの向き（原点の前は「—」で 0° と出さない）・持ち主の表示（WP-UI-06）', () => {
-  assert.deepEqual(app.yawZeroMessage(), {t: 'yaw_zero'});
+test('yaw_rehome の JSON・ヨーの向き（原点の前は「—」で 0° と出さない）・持ち主の表示（WP-UI-06）・原点取りの表示（WP-UI-07）', () => {
+  assert.deepEqual(app.yawRehomeMessage(), {t: 'yaw_rehome'});
   assert.equal(app.yawText(null), '—');
   assert.equal(app.yawText(undefined), '—'); // 古いアプリ（yaw_deg が無い）
   assert.equal(app.yawText(NaN), '—');
@@ -61,6 +61,20 @@ test('yaw_zero の JSON・ヨーの向き（原点の前は「—」で 0° と�
   assert.equal(app.busyText(null), null);
   assert.equal(app.busyText(''), null);
   assert.equal(app.busyText(undefined), null);
+  // 原点取りの表示（spec §1.4・yaw-home §4）
+  assert.equal(app.yawHomeText('SEARCHING'), '原点を探しています');
+  assert.equal(app.yawHomeText('PAUSED'), '原点を探しています');
+  assert.equal(app.yawHomeText('FAILED'), '原点が見つからない（取り直しで探し直す）');
+  assert.notEqual(app.yawHomeText('FAILED'), app.yawHomeText('SEARCHING'));
+  assert.equal(app.yawHomeText('NO_SENSOR'), '原点のセンサが読めない');
+  assert.equal(app.yawHomeText('DONE'), null);
+  assert.equal(app.yawHomeText(undefined), null); // 古いアプリ（yaw_home が無い）
+  assert.equal(app.yawHomeText('UNKNOWN'), null);
+  // 白線の状態と生の値（しきい値を実機で決めるため）
+  assert.equal(app.yawLineText(true, 742), '白線 白 raw 742');
+  assert.equal(app.yawLineText(false, 123), '白線 黒 raw 123');
+  assert.equal(app.yawLineText(null, null), null);
+  assert.equal(app.yawLineText(undefined, undefined), null);
 });
 
 test('「＋」「−」の 1 段は zoom_step の倍数で 1〜zoom_max に収まる', () => {

@@ -758,21 +758,37 @@ test('16 省電力中は重ね表示を出し、押すと touch を送る（静�
   }
 });
 
-/* --- 17. ヨーの原点・向き・ss が動かしている間の表示（WP-UI-06） ------------------ */
-test('17 「機体の前を 0° に」で yaw_zero を送り、向きは原点の前は「—」・busy_label を出す', async (browser) => {
+/* --- 17. ヨーの原点・向き・ss が動かしている間の表示（WP-UI-06）・原点取りの表示（WP-UI-07） ------------------ */
+test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し直して原点を取る・向きは原点の前は「—」・busy_label を出す・原点取りの表示を出す', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   try {
-    // 実物のサーバーまで通す: 押すと原点が合い、state の yaw_deg が 0・yaw_zeroed が true になる
-    await page.waitForFunction(() => last_state && last_state.yaw_zeroed === false, null, {timeout: 3000});
-    await page.click('#yawZero');
-    await page.waitForFunction(() => last_state.yaw_zeroed === true && last_state.yaw_deg === 0, null, {timeout: 3000});
-    const result = await page.evaluate(() => {
-      const button = document.getElementById('yawZero');
-      const sent = [];
+    // 実物のサーバーまで通す: 押すと原点を捨てて探し直し、向きが分からなくなって（SEARCHING）、また原点が取れる
+    const sent = await page.evaluate(() => {
+      const out = [];
       const original = send;
-      send = (message) => { sent.push(message); original(message); };
-      button.click();
+      send = (message) => { out.push(message); original(message); };
+      document.getElementById('yawRehome').click();
       send = original;
+      return out;
+    });
+    assert.deepEqual(sent, [{t: 'yaw_rehome'}], 'ボタンが yaw_rehome を送っていない');
+    await page.waitForFunction(() => last_state && last_state.yaw_home === 'SEARCHING' && last_state.yaw_zeroed === false, null, {timeout: 5000});
+    // 偽物は原点の位置から探し直すとほぼ 1 周回るので（yaw_home_dps 10 で最大 36 秒）、完了まで長めに待つ
+    await page.waitForFunction(() => last_state.yaw_home === 'DONE' && last_state.yaw_zeroed === true && last_state.yaw_deg !== null, null, {timeout: 60000});
+    const result = await page.evaluate(() => {
+      const button = document.getElementById('yawRehome');
+      const yawHome = document.getElementById('yawHome');
+      const lines = [];
+      const show = (yawHomeState, yawLine, yawLineRaw) => {
+        last_state = Object.assign({}, last_state, {yaw_home: yawHomeState, yaw_line: yawLine, yaw_line_raw: yawLineRaw});
+        render();
+        lines.push({shown: getComputedStyle(yawHome).display !== 'none', text: yawHome.textContent});
+      };
+      show('SEARCHING', true, 742);
+      show('PAUSED', true, 742);
+      show('FAILED', false, 123);
+      show('NO_SENSOR', null, null);
+      show('DONE', true, 742);
       // 原点の前（yaw_deg が null）は「—」。0° と出さない
       last_state = Object.assign({}, last_state, {yaw_deg: null, yaw_zeroed: false, busy_label: null});
       render();
@@ -782,12 +798,24 @@ test('17 「機体の前を 0° に」で yaw_zero を送り、向きは原点�
       last_state = Object.assign({}, last_state, {yaw_deg: -12.3, yaw_zeroed: true, busy_label: '画像認識で操作中'});
       render();
       const busy = document.getElementById('osdBusy');
-      return {label: button.textContent, sent, before, busyHidden,
+      return {label: button.textContent, lines, before, busyHidden,
         after: document.getElementById('osdY').textContent,
         busyShown: getComputedStyle(busy).display !== 'none', busyText: busy.textContent};
     });
-    assert.equal(result.label, '機体の前を 0° に');
-    assert.deepEqual(result.sent, [{t: 'yaw_zero'}], 'ボタンが yaw_zero を送っていない');
+    assert.equal(result.label, 'ヨーの原点を取り直す');
+    assert.equal(result.lines[0].shown, true, 'SEARCHING で原点取りの表示が出ていない');
+    assert.ok(result.lines[0].text.includes('原点を探しています'), `SEARCHING の文言が違う: ${result.lines[0].text}`);
+    assert.ok(result.lines[0].text.includes('742'), `白線の生の値が出ていない: ${result.lines[0].text}`);
+    assert.equal(result.lines[1].shown, true);
+    assert.ok(result.lines[1].text.includes('原点を探しています'), `PAUSED の文言が SEARCHING と違う: ${result.lines[1].text}`);
+    assert.equal(result.lines[2].shown, true);
+    assert.ok(result.lines[2].text.includes('原点が見つからない（取り直しで探し直す）'), `FAILED の文言が SEARCHING と同じ: ${result.lines[2].text}`);
+    assert.ok(result.lines[2].text.includes('123'), `白線の生の値が出ていない: ${result.lines[2].text}`);
+    assert.equal(result.lines[3].shown, true);
+    assert.ok(result.lines[3].text.includes('原点のセンサが読めない'), `NO_SENSOR の文言が違う: ${result.lines[3].text}`);
+    assert.equal(result.lines[4].shown, true, '取れたあとでも白線の表示が出ていない');
+    assert.ok(result.lines[4].text.includes('742'), `白線の生の値が出ていない: ${result.lines[4].text}`);
+    assert.ok(!result.lines[4].text.includes('原点を探しています'), '取れたあとに探している表示が出ている');
     assert.equal(result.before, 'ヨー —', '原点の前に向きを出している（0° と出してはいけない）');
     assert.equal(result.busyHidden, true, 'ss が動かしていないのに busy_label が出ている');
     assert.equal(result.after, 'ヨー -12.3°');
@@ -802,7 +830,7 @@ test('17 「機体の前を 0° に」で yaw_zero を送り、向きは原点�
 test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、原点の前の腕の警告は link: true のときだけ出る', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   const KNOWN_BUTTONS = new Set(['openSettings', 'snapBtn', 'toggleGuide', 'zIn', 'zLvl', 'zOut', 'bPower',
-    'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'yawZero', 'stCancel', 'stSave',
+    'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'yawRehome', 'stCancel', 'stSave',
     'gotoTargetBtn', 'gotoBottomBtn', 'gotoStop']);
   try {
     // 前の試験（7 の io_lost）のあと、偽の UNO は天井の値を入れ直すまで行を返さず IO_LOST が残る。
