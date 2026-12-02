@@ -33,11 +33,22 @@ const SETTING_CEILING_MARGIN = {
   key: 'ceiling_margin_mm', name: '天井の閾値', unit: 'mm', abs_low: 150, abs_high: 3000, step: 1,
 };
 const CEILING_UNSUPPORTED_TEXT = '昇降部が対応していません';
+/* ヨーの原点取りのセンサのしきい値（spec Spec-ui.md §2.4。カメラモジュールが持ち、昇降部と別に保存する）
+   白とみなす値 `on_raw`・白でないとみなす値 `off_raw`。0〜1023 の整数で同じ値は不可。
+   `on > off` なら「白で値が上がる」、逆なら下がるセンサとして扱う（UNO 側が向きを決める）。 */
+const SETTING_YAW_LINE = {
+  onKey: 'on_raw', offKey: 'off_raw',
+  onName: '白とみなす値', offName: '白でないとみなす値',
+  name: 'ヨーの原点取りのセンサ', absLow: 0, absHigh: 1023,
+};
 /* 設定画面の添え書き（spec §2.1 の「モータの定格電圧 ÷ 電源電圧」） */
 const MOTOR_NOTE = 'モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）';
 
 /* 画面に出している下書き。閉じる操作では元に戻さない（保存しない） */
 let settings_draft = null;
+/* ヨーの原点取りのセンサの下書き（`{on_raw, off_raw}`）と、開いたときに `GET /api/yaw_line` で入れた保存値 */
+let yaw_line_draft = null;
+let yaw_line_saved = null;
 
 /**
  * 設定の検証。`min ≦ init ≦ max` と絶対的な範囲を見る（protocol §3）。
@@ -132,6 +143,73 @@ function settingsErrorText(errors) {
   if (!errors || !errors.length) return '';
   const first = errors[0].text;
   return errors.length > 1 ? `${first}（ほか ${errors.length - 1} 件）` : first;
+}
+
+/* --- ヨーの原点取りのセンサ（spec Spec-ui.md §2.4。PUT /api/yaw_line と別画面の欄） --- */
+
+/**
+ * しきい値の下書きの検証。0〜1023 の整数・同じ値不可・保存値と同じも不可。
+ * @param {object} draft `{on_raw, off_raw}`（入力欄の文字列でも数でもよい）
+ * @param {object} [saved] 保存されている値（`GET /api/yaw_line` の結果）。無ければ保存値との比較はしない
+ * @returns {{ok: boolean, errors: Array<{key: string, text: string}>}}
+ */
+function validateYawLineDraft(draft, saved) {
+  const errors = [];
+  const spec = SETTING_YAW_LINE;
+  const fields = [
+    {key: spec.onKey, name: spec.onName},
+    {key: spec.offKey, name: spec.offName},
+  ];
+  const numbers = {};
+  for (const field of fields) {
+    const raw = draft ? draft[field.key] : undefined;
+    const value = Number(raw);
+    if (raw === '' || raw === null || raw === undefined || typeof raw === 'boolean' || !isFinite(value)) {
+      errors.push({key: field.key, text: `${field.name}: 数値を入れてください`});
+      continue;
+    }
+    if (!Number.isInteger(value)) {
+      errors.push({key: field.key, text: `${field.name}: 整数にしてください`});
+      continue;
+    }
+    if (value < spec.absLow || value > spec.absHigh) {
+      errors.push({key: field.key, text: `${field.name}: ${spec.absLow}〜${spec.absHigh} の整数にしてください`});
+      continue;
+    }
+    numbers[field.key] = value;
+  }
+  if (errors.length) return {ok: false, errors};
+  const on = numbers[spec.onKey];
+  const off = numbers[spec.offKey];
+  if (on === off) {
+    errors.push({
+      key: spec.onKey,
+      text: `${spec.onName}と${spec.offName}は同じにできません（センサの向きが決まらないので保存できません）`,
+    });
+  } else if (saved && Number(saved[spec.onKey]) === on && Number(saved[spec.offKey]) === off) {
+    errors.push({key: spec.onKey, text: '今の保存値と同じです（変えてから保存してください）'});
+  }
+  return {ok: errors.length === 0, errors};
+}
+
+/** 下書きから `PUT /api/yaw_line` の本文を作る。 */
+function buildYawLinePayload(draft) {
+  return {
+    on_raw: Number(draft.on_raw),
+    off_raw: Number(draft.off_raw),
+  };
+}
+
+/** いまのセンサの値の表示（`state.yaw_line_raw`）。読めないときは「—」。 */
+function yawLineNowText(raw) {
+  return typeof raw === 'number' && isFinite(raw) ? String(raw) : '—';
+}
+
+/** 白かどうかの表示（`state.yaw_line`）。読めないときは「読めない」。 */
+function yawLineWhiteText(yawLine) {
+  if (yawLine === true) return '白';
+  if (yawLine === false) return '黒';
+  return '読めない';
 }
 
 /* --- DOM --------------------------------------------------------------- */
@@ -246,6 +324,25 @@ function openSettingsOverlay(settings, provisional) {
   // 仮値で動いているものが無ければ説明の帯は出さない（spec §2）
   document.getElementById('stProv').style.display = provisional && provisional.length ? '' : 'none';
   validateSettingsInputs();
+  // ヨーの原点取りのセンサの欄（開いたときに GET で入れる）
+  const ylOn = document.getElementById('ylOn');
+  const ylOff = document.getElementById('ylOff');
+  if (ylOn && ylOff) {
+    if (!ylOn.dataset.bound) {
+      ylOn.dataset.bound = '1';
+      ylOff.dataset.bound = '1';
+      ylOn.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.on_raw = ylOn.value; validateYawLineInputs(); });
+      ylOff.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.off_raw = ylOff.value; validateYawLineInputs(); });
+      const ylSave = document.getElementById('ylSave');
+      if (ylSave && !ylSave.dataset.bound) {
+        ylSave.dataset.bound = '1';
+        ylSave.addEventListener('click', saveYawLineOverlay);
+      }
+    }
+    yaw_line_draft = {on_raw: ylOn.value, off_raw: ylOff.value};
+    validateYawLineInputs();
+    loadYawLine();
+  }
   document.getElementById('settings').classList.add('show');
 }
 
@@ -323,11 +420,100 @@ async function saveSettingsOverlay() {
   }
 }
 
+/* --- ヨーの原点取りのセンサの欄の DOM --- */
+
+/* 検証の結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
+function validateYawLineInputs() {
+  const {errors} = validateYawLineDraft(yaw_line_draft, yaw_line_saved);
+  const badKeys = {};
+  for (const error of errors) badKeys[error.key] = true;
+  const inputs = {
+    [SETTING_YAW_LINE.onKey]: document.getElementById('ylOn'),
+    [SETTING_YAW_LINE.offKey]: document.getElementById('ylOff'),
+  };
+  for (const key of Object.keys(inputs)) {
+    const input = inputs[key];
+    if (input) input.classList.toggle('bad', !!badKeys[key]);
+  }
+  const err = document.getElementById('ylErr');
+  if (err) err.textContent = settingsErrorText(errors);
+  const save = document.getElementById('ylSave');
+  if (save) save.disabled = errors.length > 0;
+  return errors.length === 0;
+}
+
+/** `state` から今の値と白かどうかを常に新しい値で出す（設定画面を開いている間に変わり続ける） */
+function updateYawLineLive(state) {
+  const now = document.getElementById('ylNow');
+  const white = document.getElementById('ylWhite');
+  if (now) now.textContent = yawLineNowText(state ? state.yaw_line_raw : null);
+  if (white) white.textContent = yawLineWhiteText(state ? state.yaw_line : null);
+}
+
+/* 開いたときに `GET /api/yaw_line` で下書きと保存値を入れる。読めなかったら空のまま出す */
+async function loadYawLine() {
+  try {
+    const response = await fetch('/api/yaw_line');
+    if (!response.ok) return;
+    const body = await response.json();
+    yaw_line_saved = {on_raw: Number(body.on_raw), off_raw: Number(body.off_raw)};
+    yaw_line_draft = {on_raw: body.on_raw, off_raw: body.off_raw};
+    const on = document.getElementById('ylOn');
+    const off = document.getElementById('ylOff');
+    if (on) on.value = String(body.on_raw);
+    if (off) off.value = String(body.off_raw);
+    validateYawLineInputs();
+  } catch (error) {
+    /* 読めなかったときは空のまま出す（入力を直せば保存できる） */
+  }
+}
+
+/* この欄だけの保存ボタン（`PUT /api/yaw_line`）。検証に通らなければ PUT を送らない */
+async function saveYawLineOverlay() {
+  if (!validateYawLineInputs()) return;
+  const payload = buildYawLinePayload(yaw_line_draft);
+  const save = document.getElementById('ylSave');
+  save.disabled = true;
+  try {
+    const response = await fetch('/api/yaw_line', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    if (response.status === 400) {
+      const body = await response.json().catch(() => ({}));
+      const reasons = Array.isArray(body.errors) ? body.errors : [];
+      const err = document.getElementById('ylErr');
+      if (err) err.textContent = reasons.length
+        ? reasons.join(' / ')
+        : '保存できません（理由が分かりませんでした）';
+      return;
+    }
+    if (!response.ok) {
+      const err = document.getElementById('ylErr');
+      if (err) err.textContent = '保存できません（サーバーのエラー）';
+      return;
+    }
+    yaw_line_saved = {on_raw: payload.on_raw, off_raw: payload.off_raw};
+    const err = document.getElementById('ylErr');
+    if (err) err.textContent = '';
+    document.dispatchEvent(new CustomEvent('hve_yaw_line_saved', {detail: payload}));
+    const toast = document.getElementById('toast');
+    if (toast) {
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1500);
+    }
+  } finally {
+    save.disabled = false;
+    validateYawLineInputs();
+  }
+}
+
 if (typeof document !== 'undefined') {
   document.getElementById('stCancel').addEventListener('click', closeSettingsOverlay);
   document.getElementById('stSave').addEventListener('click', saveSettingsOverlay);
 }
 
 if (typeof module === 'object' && module !== null) {
-  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, MOTOR_NOTE, buildSettingsPayload, validateSettingsDraft, settingsErrorText};
+  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_YAW_LINE, MOTOR_NOTE, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText};
 }
