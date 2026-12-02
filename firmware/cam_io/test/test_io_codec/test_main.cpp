@@ -216,6 +216,74 @@ void test_format_b_line_rejects_unreadable_fw() {
   TEST_ASSERT_EQUAL_UINT(0, format_b_line(0, "0.1.0", small, sizeof(small)));
 }
 
+// --- L 行（白線のしきい値。DetailedDesign-yaw-home.md §8） ---
+
+void test_parse_valid_l_line() {
+  int on_raw = 999;
+  int off_raw = 999;
+  TEST_ASSERT_TRUE(parse_l_line("L 600 400", &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(600, on_raw);
+  TEST_ASSERT_EQUAL_INT(400, off_raw);
+  // on < off（白で値が下がる向き）も読める
+  TEST_ASSERT_TRUE(parse_l_line("L 400 600", &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(400, on_raw);
+  TEST_ASSERT_EQUAL_INT(600, off_raw);
+}
+
+void test_parse_l_line_boundaries() {
+  int on_raw = 999;
+  int off_raw = 999;
+  TEST_ASSERT_TRUE(parse_l_line("L 0 1023", &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(0, on_raw);
+  TEST_ASSERT_EQUAL_INT(1023, off_raw);
+  TEST_ASSERT_TRUE(parse_l_line("L 1023 0", &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(1023, on_raw);
+  TEST_ASSERT_EQUAL_INT(0, off_raw);
+  TEST_ASSERT_TRUE(parse_l_line("L 1 0", &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(1, on_raw);
+  TEST_ASSERT_EQUAL_INT(0, off_raw);
+}
+
+void test_parse_l_line_drops_unreadable_lines() {
+  const char* dropped[] = {
+      "L 600 600",  // 同じ値
+      "L 0 0",      // 同じ値（境界でも同じは不可）
+      "L 1023 1023",
+      "L -1 400",   // 範囲外（下）
+      "L 600 -1",
+      "L 1024 400",  // 範囲外（上）
+      "L 600 1024",
+      "L 9999999999 400",
+      "L 600",       // 欄の不足
+      "L",
+      "L 600 400 1",  // 欄の過剰
+      "L 600 400 ",   // 末尾の空白
+      "L  600 400",   // 空白 2 つ
+      " L 600 400",   // 先頭の空白
+      "L a b",
+      "L 600.0 400",
+      "L 600 400\n",
+      "l 600 400",
+      "M 600 400",
+      nullptr,
+  };
+  for (const char* line : dropped) {
+    int on_raw = 999;
+    int off_raw = 999;
+    TEST_ASSERT_FALSE(parse_l_line(line, &on_raw, &off_raw));
+    TEST_ASSERT_EQUAL_INT(0, on_raw);
+    TEST_ASSERT_EQUAL_INT(0, off_raw);
+  }
+  char long_line[64];
+  std::memset(long_line, 'L', sizeof(long_line) - 1);
+  long_line[sizeof(long_line) - 1] = '\0';
+  int on_raw = 999;
+  int off_raw = 999;
+  TEST_ASSERT_FALSE(parse_l_line(long_line, &on_raw, &off_raw));
+  TEST_ASSERT_EQUAL_INT(0, on_raw);
+  TEST_ASSERT_EQUAL_INT(0, off_raw);
+}
+
 int main(int /*argc*/, char** /*argv*/) {
   UNITY_BEGIN();
 
@@ -241,6 +309,10 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_format_w_line_reports_zero_when_buffer_is_short);
   RUN_TEST(test_format_b_line);
   RUN_TEST(test_format_b_line_rejects_unreadable_fw);
+
+  RUN_TEST(test_parse_valid_l_line);
+  RUN_TEST(test_parse_l_line_boundaries);
+  RUN_TEST(test_parse_l_line_drops_unreadable_lines);
 
   return UNITY_END();
 }

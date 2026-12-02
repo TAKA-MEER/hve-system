@@ -74,6 +74,13 @@ void feed_line(char* line, uint32_t now_ms) {
   uint16_t relax_seq = 0;
   if (parse_r_line(line, &relax_seq)) {
     g_controller.on_relax(relax_seq, now_ms);
+    return;
+  }
+  int on_raw = 0;
+  int off_raw = 0;
+  if (parse_l_line(line, &on_raw, &off_raw)) {
+    // 向き・白さのしきい値への換算は configure_raw の役（main.cpp は呼ぶだけ）
+    g_yaw_line.configure_raw(on_raw, off_raw);
   }
 }
 
