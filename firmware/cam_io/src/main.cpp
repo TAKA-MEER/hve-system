@@ -79,12 +79,8 @@ void feed_line(char* line, uint32_t now_ms) {
   int on_raw = 0;
   int off_raw = 0;
   if (parse_l_line(line, &on_raw, &off_raw)) {
-    // 向きは on > off で決める（白で値が上がるなら white_high 真）。白さのしきい値に
-    // 直す: 上がるならそのまま、下がるなら 1023 − 値（DetailedDesign-yaw-home.md §8）
-    const bool white_high = on_raw > off_raw;
-    const int on_white = white_high ? on_raw : 1023 - on_raw;
-    const int off_white = white_high ? off_raw : 1023 - off_raw;
-    g_yaw_line.configure(white_high, on_white, off_white);
+    // 向き・白さのしきい値への換算は configure_raw の役（main.cpp は呼ぶだけ）
+    g_yaw_line.configure_raw(on_raw, off_raw);
   }
 }
 
