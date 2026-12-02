@@ -367,6 +367,41 @@ test('PUT の本文は ceiling_margin_mm を数にして、昇降部が対応し
   assert.equal('ceiling_margin_mm' in settings.buildSettingsPayload(draft({})), false);
 });
 
+test('ヨーの原点取りのセンサ: 0〜1023 の整数・同じ値不可・保存値と同じも不可（spec §2.4）', () => {
+  const saved = {on_raw: 600, off_raw: 400};
+  assert.equal(settings.validateYawLineDraft({on_raw: 600, off_raw: 400}).ok, true);
+  assert.equal(settings.validateYawLineDraft({on_raw: 400, off_raw: 600}).ok, true); // 下がってもよい（向きで決まる）
+  assert.equal(settings.validateYawLineDraft({on_raw: '700', off_raw: '300'}).ok, true);
+  assert.equal(settings.validateYawLineDraft({on_raw: 0, off_raw: 1023}).ok, true);
+  // 同じ値同士
+  const same = settings.validateYawLineDraft({on_raw: 500, off_raw: 500});
+  assert.equal(same.ok, false);
+  assert.match(same.errors[0].text, /同じにできません/);
+  // 保存値と同じ
+  const unchanged = settings.validateYawLineDraft({on_raw: 600, off_raw: 400}, saved);
+  assert.equal(unchanged.ok, false);
+  assert.match(unchanged.errors[0].text, /今の保存値と同じ/);
+  // 保存値と逆（向き違い）は違う値なので通る
+  assert.equal(settings.validateYawLineDraft({on_raw: 400, off_raw: 600}, saved).ok, true);
+  // 範囲外・小数・空欄・数値でない
+  for (const bad of [{on_raw: -1, off_raw: 400}, {on_raw: 1024, off_raw: 400}, {on_raw: 600.5, off_raw: 400},
+    {on_raw: '', off_raw: 400}, {on_raw: 'abc', off_raw: 400}, {on_raw: true, off_raw: 400}, {on_raw: 600, off_raw: 1024}]) {
+    assert.equal(settings.validateYawLineDraft(bad).ok, false, JSON.stringify(bad));
+  }
+  const out = settings.validateYawLineDraft({on_raw: 1024, off_raw: 400});
+  assert.match(out.errors[0].text, /0〜1023/);
+  // PUT の本文は数にする
+  assert.deepEqual(settings.buildYawLinePayload({on_raw: '700', off_raw: '300'}), {on_raw: 700, off_raw: 300});
+});
+
+test('ヨーの原点取りのセンサ: 今の値・白かの表示（state から常に更新する）', () => {
+  assert.equal(settings.yawLineNowText(742), '742');
+  assert.equal(settings.yawLineNowText(null), '—');
+  assert.equal(settings.yawLineWhiteText(true), '白');
+  assert.equal(settings.yawLineWhiteText(false), '黒');
+  assert.equal(settings.yawLineWhiteText(null), '読めない');
+});
+
 test('単体の操作が持ち主で天井を使わないときだけ、その理由をバッジに出す', () => {
   const off = {owner: 'ui', ceiling_standalone: 'SETTING_OFF'};
   assert.deepEqual(app.standaloneCeilingText(off), {cls: 'warn', text: '天井: 使わない（設定が切）'});

@@ -835,7 +835,7 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
   const {page, errors, cleanup} = await openScreen(browser);
   const KNOWN_BUTTONS = new Set(['openSettings', 'snapBtn', 'toggleGuide', 'zIn', 'zLvl', 'zOut', 'bPower',
     'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'yawRehome', 'stCancel', 'stSave',
-    'gotoTargetBtn', 'gotoBottomBtn', 'gotoStop']);
+    'gotoTargetBtn', 'gotoBottomBtn', 'gotoStop', 'ylSave']);
   try {
     // 前の試験（7 の io_lost）のあと、偽の UNO は天井の値を入れ直すまで行を返さず IO_LOST が残る。
     // IO_LOST は ARM_LINK より上に出るので、先に値を入れ直して行を戻す（順番に依らないように）
@@ -964,6 +964,68 @@ test('21 途中で別の画面が hold すると前の lift_goto は PREEMPTED �
     watcher.close();
     stopCeiling();
     await cleanup();
+  }
+});
+
+/* --- 22. 設定画面の「ヨーの原点取りのセンサ」（WP-UI-08。spec §2.4） ------------ */
+test('22 ヨーの原点取りのセンサ: 保存で PUT が通り GET で同じ値が返り、今の値は state で変わる', async (browser) => {
+  const yawLine = async () => (await (await fetch(`${BASE}/api/yaw_line`)).json());
+  const before = await yawLine();
+  // 元に戻せるよう、今の値を覚えておく
+  await fetch(`${BASE}/api/yaw_line`, {
+    method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({on_raw: 600, off_raw: 400}),
+  });
+  const {page, cleanup} = await openScreen(browser);
+  const puts = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes('/api/yaw_line')) puts.push(request.url());
+  });
+  try {
+    await page.click('#openSettings');
+    await page.waitForSelector('#settings.show');
+    // 今の値・白かは state（`yaw_line_raw`・`yaw_line`）から常に更新する
+    await page.waitForFunction(() => last_state && typeof last_state.yaw_line_raw === 'number' && document.getElementById('ylNow').textContent === String(last_state.yaw_line_raw), null, {timeout: 3000});
+    const live = await page.evaluate(() => ({now: document.getElementById('ylNow').textContent, white: document.getElementById('ylWhite').textContent}));
+    assert.equal(live.now, String(await page.evaluate(() => last_state.yaw_line_raw)), '今の値が state の値と一致する');
+    assert.equal(live.white, await page.evaluate(() => (last_state.yaw_line ? '白' : '黒')), '白かどうかが state と一致する');
+    // 開いたとき GET で入れる（既定 600/400）
+    await page.waitForFunction(() => document.getElementById('ylOn').value === '600', null, {timeout: 3000});
+    assert.equal(await page.locator('#ylOff').inputValue(), '400');
+    // 同じ値では保存できない（保存ボタンが無効で理由が出る）
+    assert.equal(await page.locator('#ylSave').isDisabled(), true, '同じ値は保存できない');
+    assert.match(await page.locator('#ylErr').innerText(), /今の保存値と同じ/, '理由が出ている');
+    // 範囲外（0〜1023 の整数以外）も保存できない
+    await page.fill('#ylOn', '1024');
+    assert.equal(await page.locator('#ylSave').isDisabled(), true, '1024 は保存できない');
+    assert.match(await page.locator('#ylErr').innerText(), /0〜1023/, '範囲の理由が出ている');
+    // 同じ値同士（on == off）も保存できない
+    await page.fill('#ylOn', '500');
+    await page.fill('#ylOff', '500');
+    assert.equal(await page.locator('#ylSave').isDisabled(), true, '同じ値同士は保存できない');
+    // 変えて保存すると PUT /api/yaw_line が通り、GET で同じ値が返る
+    await page.fill('#ylOn', '700');
+    await page.fill('#ylOff', '300');
+    assert.equal(await page.locator('#ylSave').isDisabled(), false);
+    await page.click('#ylSave');
+    // サーバーの値が変わるまで待つ
+    await page.waitForFunction(async () => {
+      const body = await (await fetch('/api/yaw_line')).json();
+      return body.on_raw === 700 && body.off_raw === 300;
+    }, null, {timeout: 3000});
+    assert.ok(puts.length >= 1, `PUT /api/yaw_line を送っている（${puts.length}）`);
+    // 保存したあとは「保存値と同じ」なので再び無効になる
+    assert.equal(await page.locator('#ylSave').isDisabled(), true, '保存したあとは同じ値なので無効');
+    const after = await yawLine();
+    assert.equal(after.on_raw, 700, 'GET で保存した on_raw が返る');
+    assert.equal(after.off_raw, 300, 'GET で保存した off_raw が返る');
+  } finally {
+    await cleanup();
+    // 保存してしまった値を元に戻す（次の試験に影響させない）
+    await fetch(`${BASE}/api/yaw_line`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({on_raw: before.on_raw, off_raw: before.off_raw}),
+    });
   }
 });
 
