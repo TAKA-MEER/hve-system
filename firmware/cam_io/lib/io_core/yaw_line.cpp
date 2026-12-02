@@ -6,6 +6,13 @@
 YawLine::YawLine(bool white_high, int on_raw, int off_raw)
     : white_high_(white_high), on_raw_(on_raw), off_raw_(off_raw), white_(false), started_(false), edge_hs_(0) {}
 
+void YawLine::configure(bool white_high, int on_raw, int off_raw) {
+  // しきい値だけ替える。white_・started_・edge_hs_ は保つ（替えた瞬間に端を出さない）
+  white_high_ = white_high;
+  on_raw_ = on_raw;
+  off_raw_ = off_raw;
+}
+
 bool YawLine::update(int raw, int32_t yaw_hs) {
   const int whiteness = white_high_ ? raw : 1023 - raw;
   if (!started_) {
