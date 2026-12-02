@@ -150,22 +150,43 @@ void test_format_c_line() {
 
 void test_format_y_line() {
   char buf[IO_LINE_MAX + 1];
-  TEST_ASSERT_EQUAL_UINT(5, format_y_line(0, 0, buf, sizeof(buf)));
-  TEST_ASSERT_EQUAL_STRING("Y 0 0", buf);
-  TEST_ASSERT_EQUAL_UINT(10, format_y_line(123, -100, buf, sizeof(buf)));
-  TEST_ASSERT_EQUAL_STRING("Y 123 -100", buf);
-  // 最悪の長さ（uno_ms 10 桁・符号つき 32 bit の最小値）が IO_LINE_MAX に収まる
-  const unsigned int n = format_y_line(4294967295u, -2147483647 - 1, buf, sizeof(buf));
-  TEST_ASSERT_EQUAL_UINT(24, n);
+  TEST_ASSERT_EQUAL_UINT(9, format_y_line(0, 0, 0, 0, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("Y 0 0 0 0", buf);
+  TEST_ASSERT_EQUAL_UINT(16, format_y_line(123, -100, 1, 512, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("Y 123 -100 1 512", buf);
+  TEST_ASSERT_EQUAL_UINT(14, format_y_line(123, -100, 0, 0, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("Y 123 -100 0 0", buf);
+  // 最悪の長さ（uno_ms 10 桁・符号つき 32 bit の最小値・wl・raw 4 桁）が IO_LINE_MAX に収まる
+  const unsigned int n = format_y_line(4294967295u, -2147483647 - 1, 1, 1023, buf, sizeof(buf));
+  TEST_ASSERT_EQUAL_UINT(31, n);
   TEST_ASSERT_TRUE(n <= IO_LINE_MAX);
-  TEST_ASSERT_EQUAL_STRING("Y 4294967295 -2147483648", buf);
-  TEST_ASSERT_EQUAL_UINT(23, format_y_line(4294967295u, 2147483647, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("Y 4294967295 -2147483648 1 1023", buf);
+  TEST_ASSERT_EQUAL_UINT(30, format_y_line(4294967295u, 2147483647, 1, 1023, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("Y 4294967295 2147483647 1 1023", buf);
 }
 
 void test_format_y_line_reports_zero_when_buffer_is_short() {
   char buf[8];
-  TEST_ASSERT_EQUAL_UINT(0, format_y_line(4294967295u, -1, buf, sizeof(buf)));
-  TEST_ASSERT_EQUAL_UINT(0, format_y_line(0, 0, nullptr, 0));
+  TEST_ASSERT_EQUAL_UINT(0, format_y_line(4294967295u, -1, 1, 1023, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_UINT(0, format_y_line(0, 0, 0, 0, nullptr, 0));
+}
+
+void test_format_w_line() {
+  char buf[IO_LINE_MAX + 1];
+  TEST_ASSERT_EQUAL_UINT(7, format_w_line(0, 0, 0, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("W 0 0 0", buf);
+  TEST_ASSERT_EQUAL_UINT(11, format_w_line(123, 1, 456, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("W 123 1 456", buf);
+  TEST_ASSERT_EQUAL_UINT(19, format_w_line(123, 1, -2147483647 - 1, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("W 123 1 -2147483648", buf);
+}
+
+void test_format_w_line_reports_zero_when_buffer_is_short() {
+  char buf[8];
+  buf[0] = 'x';
+  TEST_ASSERT_EQUAL_UINT(0, format_w_line(4294967295u, 1, -1, buf, sizeof(buf)));
+  TEST_ASSERT_EQUAL_STRING("", buf);
+  TEST_ASSERT_EQUAL_UINT(0, format_w_line(0, 0, 0, nullptr, 0));
 }
 
 void test_format_c_line_reports_zero_when_buffer_is_short() {
@@ -216,6 +237,8 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_format_c_line_reports_zero_when_buffer_is_short);
   RUN_TEST(test_format_y_line);
   RUN_TEST(test_format_y_line_reports_zero_when_buffer_is_short);
+  RUN_TEST(test_format_w_line);
+  RUN_TEST(test_format_w_line_reports_zero_when_buffer_is_short);
   RUN_TEST(test_format_b_line);
   RUN_TEST(test_format_b_line_rejects_unreadable_fw);
 

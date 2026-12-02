@@ -330,9 +330,18 @@ void test_format_y_reports_current_total() {
   ctrl.tick(0);
   hal.run_ms(1000);
   char buf[IO_LINE_MAX + 1];
-  const unsigned int n = ctrl.format_y(1234, buf, sizeof(buf));
-  TEST_ASSERT_EQUAL_UINT(strlen("Y 1234 -100"), n);
-  TEST_ASSERT_EQUAL_STRING("Y 1234 -100", buf);
+  const unsigned int n = ctrl.format_y(1234, 1, 512, buf, sizeof(buf));
+  TEST_ASSERT_EQUAL_UINT(strlen("Y 1234 -100 1 512"), n);
+  TEST_ASSERT_EQUAL_STRING("Y 1234 -100 1 512", buf);
+}
+
+void test_format_y_reports_wl_zero_and_raw_zero() {
+  FakeIoHal hal;
+  IoController ctrl(&hal);
+  char buf[IO_LINE_MAX + 1];
+  const unsigned int n = ctrl.format_y(0, 0, 0, buf, sizeof(buf));
+  TEST_ASSERT_EQUAL_UINT(strlen("Y 0 0 0 0"), n);
+  TEST_ASSERT_EQUAL_STRING("Y 0 0 0 0", buf);
 }
 
 int main(int /*argc*/, char** /*argv*/) {
@@ -367,6 +376,7 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_yaw_total_does_not_change_while_relaxed);
   RUN_TEST(test_yaw_total_does_not_change_after_watchdog_stop);
   RUN_TEST(test_format_y_reports_current_total);
+  RUN_TEST(test_format_y_reports_wl_zero_and_raw_zero);
 
   return UNITY_END();
 }

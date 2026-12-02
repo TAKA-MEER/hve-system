@@ -39,8 +39,9 @@ class IoController {
   // ヨーを回した半ステップの累計（io_hal.h の yaw_hs_total）
   int32_t yaw_hs() { return hal_->yaw_hs_total(); }
 
-  // Y 行（DetailedDesign-protocol.md §5）を out に作る。文字数（終端なし）を返す。作れなければ 0
-  unsigned int format_y(uint32_t uno_ms, char* out, unsigned int out_size);
+  // Y 行（DetailedDesign-protocol.md §5・DetailedDesign-yaw-home.md §2）を out に作る。
+  // wl は今の白線の状態（1＝白・0＝白でない）、raw は今の A0 の生の値。文字数（終端なし）を返す。作れなければ 0
+  unsigned int format_y(uint32_t uno_ms, int wl, int raw, char* out, unsigned int out_size);
 
  private:
   IoHal* hal_;
