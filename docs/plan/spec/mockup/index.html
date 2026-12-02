@@ -142,7 +142,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--brand);height:26px}
 .sheet h1{font-size:17px;margin:0}
 .note{color:var(--mut);font-size:12px;margin:0}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
-th,td{padding:4px;text-align:left;border-bottom:1px solid var(--bd);font-size:13px}
+th,td{padding:3px 4px;text-align:left;border-bottom:1px solid var(--bd);font-size:13px;line-height:1.2}
 th{color:var(--mut);font-weight:600;font-size:12px}
 th:first-child,td:first-child{width:4.2em;white-space:nowrap} th:last-child,td:last-child{width:3.8em}
 td.wrapcell{white-space:normal}
@@ -167,12 +167,24 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
 }
 /* さらに低い画面では表とボタンも詰める（横長・低丈の端末用） */
 @media (max-height:480px){
-  .sheet{padding:4px 12px;gap:2px} .sheet h1{font-size:14px}
-  th,td{font-size:12px;padding:1px 4px} td input{padding:1px 6px;font-size:12px}
+  .sheet{padding:2px 12px;gap:2px} .sheet h1{font-size:14px}
+  th,td{font-size:12px;padding:1px 2px} td input{padding:1px 6px;font-size:12px}
+  .yawline{padding-top:2px} .yawline h2{font-size:12px} .yawlive{font-size:11px}
+  .yawfields{gap:6px} .yawfields label{font-size:11px} .yawfields input{padding:1px 4px;font-size:12px;min-height:0}
+  .yawfields .hbtn{padding:2px 6px;font-size:12px}
   .prov{display:none}  /* 仮値の一覧は背の高い画面だけ（天井の閾値の行を足して収まらなくなった） */
   .row-actions .hbtn{padding:2px 8px;font-size:12px}
   .prov{font-size:10px;padding:2px 6px} .err{font-size:11px}
 }
+.yawline{border-top:1px solid var(--bd);padding-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.yawline h2{font-size:13px;margin:0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.yawlive{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.yawfields{display:flex;gap:8px;align-items:center}
+.yawfields label{font-size:12px;display:flex;gap:4px;align-items:center}
+.yawfields input{width:5em;padding:3px 6px;border-radius:6px;border:1px solid var(--bd-hi);background:var(--inset);color:var(--tx);font:inherit;font-variant-numeric:tabular-nums}
+.yawfields input.bad{border-color:var(--ng)}
+.yawfields .hbtn{padding:3px 10px}
+#ylErr{width:100%;min-height:0}
 .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ok);color:#06230a;padding:6px 14px;border-radius:999px;font-weight:700;display:none;z-index:20}
 .toast.show{display:block}
 /* モックアップの絵（実装では <img>）。ズームはブラウザで絵を拡大しているだけ（実装はカメラ部が切り出す） */
@@ -285,6 +297,15 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
       <tbody id="stBody"></tbody>
     </table>
     <p class="note">モータへの出力の上限 [%] は、モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）。電源・モータを替えたら合わせる。</p>
+    <div class="yawline">
+      <h2>ヨーの原点取りのセンサ<span class="yawlive">今 <span id="ylNow">742</span>（<span id="ylWhite">白</span>）</span></h2>
+      <div class="yawfields">
+        <label title="白とみなす値（センサの生の値）">白の値 <input type="number" inputmode="numeric" id="ylOn" min="0" max="1023" step="1" value="600" aria-label="白とみなす値"></label>
+        <label title="白でないとみなす値（センサの生の値）">白でない値 <input type="number" inputmode="numeric" id="ylOff" min="0" max="1023" step="1" value="400" aria-label="白でないとみなす値"></label>
+        <button class="hbtn primary" id="ylSave">この欄だけ保存</button>
+      </div>
+      <div class="err" id="ylErr"></div>
+    </div>
     <div class="err" id="stErr"></div>
     <div class="row-actions">
       <button class="hbtn" id="stCancel">閉じる（保存しない）</button>
@@ -336,6 +357,7 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
     motor_max_pct:50,
     ceil_standalone:true,  // 単体の操作でも天井で止める（Spec-ui.md §2.2。既定は入）
     ceil_margin_mm:500,    // 天井の閾値（Spec-ui.md §2.3。150〜3000 の整数）
+    yaw_line:{on_raw:600, off_raw:400},  // ヨーの原点取りのセンサ（Spec-ui.md §2.4。カメラモジュールが持つ）
   };
   // 仮値で動作中のパラメータ（実装は state.provisional。camera/config/params.toml の provisional）
   const PROVISIONAL = ['hold_timeout_ms','lift_cmd_period_ms','lift_state_timeout_ms','state_period_ms',
@@ -626,6 +648,9 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
     const yawHomeLine = [yawHomeText(S.yawHome), yawLineText(S.yawLine, S.yawLineRaw)].filter(Boolean).join(' ');
     $('osdYawHome').style.display = yawHomeLine ? '' : 'none';
     $('osdYawHome').textContent = yawHomeLine;
+    // 設定画面の「ヨーの原点取りのセンサ」の今の値・白かは state から常に更新する（実装と同じ）
+    $('ylNow').textContent = typeof S.yawLineRaw === 'number' ? String(S.yawLineRaw) : '—';
+    $('ylWhite').textContent = S.yawLine === true ? '白' : S.yawLine === false ? '黒' : '読めない';
     $('osdBusy').style.display = S.busy ? '' : 'none';  $('osdBusy').textContent = S.busy || '';
     const r = REASON[S.reason], bar = $('stopbar');
     if (r){ bar.className = 'stopbar show' + (r[0]==='ng' ? ' ng' : ''); bar.textContent = r[1]; }
@@ -647,6 +672,9 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
   let draft;
   function openSettings(){
     draft = JSON.parse(JSON.stringify(settings));
+    // ヨーの原点取りのセンサの欄は保存値で入れる（実装は開いたときに GET /api/yaw_line）
+    $('ylOn').value = draft.yaw_line ? draft.yaw_line.on_raw : 600;
+    $('ylOff').value = draft.yaw_line ? draft.yaw_line.off_raw : 400;
     $('stBody').innerHTML = AXES.map(a => `<tr data-key="${a.key}"><td>${a.name}</td>` +
       ['min','max','init'].map(f => `<td><input type="number" inputmode="decimal" data-f="${f}" value="${draft[a.key][f]}"></td>`).join('') +
       `<td>${a.unit}</td></tr>`).join('') +
@@ -689,11 +717,36 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
     gi.classList.toggle('bad', !!gerr);
     if (gerr) msgs.push(`${MARGIN.name}: ${gerr}`); else draft[MARGIN.key] = gv;
     draft.ceil_standalone = $('stBody').querySelector('input[data-f=ceil]').checked;
+    // ヨーの原点取りのセンサ（settings.js の validateYawLineDraft と同じ。保存値と同じ・0〜1023 の整数以外は同じ値同士も保存できない）
+    const yon = $('ylOn'), yoff = $('ylOff');
+    const yonV = yon.value === '' ? NaN : +yon.value, yoffV = yoff.value === '' ? NaN : +yoff.value;
+    let yerr = '';
+    if (Number.isNaN(yonV) || Number.isNaN(yoffV)) yerr = '白の値: 数値を入れてください';
+    else if (!Number.isInteger(yonV) || yonV < 0 || yonV > 1023) yerr = '白の値: 0〜1023 の整数にしてください';
+    else if (!Number.isInteger(yoffV) || yoffV < 0 || yoffV > 1023) yerr = '白でない値: 0〜1023 の整数にしてください';
+    else if (yonV === yoffV) yerr = '白の値と白でない値は同じにできません（センサの向きが決まらないので保存できません）';
+    else if (yonV === settings.yaw_line.on_raw && yoffV === settings.yaw_line.off_raw) yerr = '今の保存値と同じです（変えてから保存してください）';
+    yon.classList.toggle('bad', !!yerr); yoff.classList.toggle('bad', !!yerr);
+    $('ylErr').textContent = yerr;
+    $('ylSave').disabled = !!yerr;
     // エラーは 1 行にまとめる（行を増やして画面からはみ出さないように）
     $('stErr').textContent = msgs.length ? msgs[0] + (msgs.length > 1 ? `（ほか ${msgs.length - 1} 件）` : '') : '';
     $('stSave').disabled = msgs.length > 0;
     return msgs.length === 0;
   }
+  $('ylSave').onclick = () => {
+    // この欄だけ保存する（昇降の設定とは別。実装は PUT /api/yaw_line。モックアップは見た目だけ）
+    const yon = $('ylOn'), yoff = $('ylOff');
+    const yonV = yon.value === '' ? NaN : +yon.value, yoffV = yoff.value === '' ? NaN : +yoff.value;
+    if (!(Number.isInteger(yonV) && yonV >= 0 && yonV <= 1023 && Number.isInteger(yoffV) && yoffV >= 0 && yoffV <= 1023)) return;
+    if (yonV === yoffV) return;
+    if (yonV === settings.yaw_line.on_raw && yoffV === settings.yaw_line.off_raw) return;
+    settings.yaw_line = {on_raw: yonV, off_raw: yoffV};
+    validate();
+    const t = $('toast'); t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1500);
+  };
+  $('ylOn').addEventListener('input', validate);
+  $('ylOff').addEventListener('input', validate);
   $('openSettings').onclick = openSettings;
   $('stCancel').onclick = () => $('settings').classList.remove('show');
   $('stSave').onclick = () => {

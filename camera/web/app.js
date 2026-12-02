@@ -435,6 +435,8 @@ function connect() {
     if (!data || data.t !== 'state') return;
     last_state = data;
     last_state_at_ms = nowMs();
+    // 設定画面の「ヨーの原点取りのセンサ」の今の値・白かは state から常に更新する（spec §2.4）
+    if (typeof updateYawLineLive === 'function') updateYawLineLive(data);
     render();
   });
   // 切れても繋ぎ直す（切るのは正常なので待たない。protocol §1）

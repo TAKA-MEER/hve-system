@@ -108,6 +108,15 @@
       <tbody id="stBody"></tbody>
     </table>
     <p class="note">モータへの出力の上限 [%] は、モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）。電源・モータを替えたら合わせる。</p>
+    <div class="yawline">
+      <h2>ヨーの原点取りのセンサ<span class="yawlive">今 <span id="ylNow">—</span>（<span id="ylWhite">—</span>）</span></h2>
+      <div class="yawfields">
+        <label title="白とみなす値（センサの生の値）">白の値 <input type="number" inputmode="numeric" id="ylOn" min="0" max="1023" step="1" aria-label="白とみなす値"></label>
+        <label title="白でないとみなす値（センサの生の値）">白でない値 <input type="number" inputmode="numeric" id="ylOff" min="0" max="1023" step="1" aria-label="白でないとみなす値"></label>
+        <button class="hbtn primary" id="ylSave">この欄だけ保存</button>
+      </div>
+      <div class="err" id="ylErr"></div>
+    </div>
     <div class="err" id="stErr"></div>
     <div class="row-actions">
       <button class="hbtn" id="stCancel">閉じる（保存しない）</button>
