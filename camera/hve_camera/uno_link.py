@@ -58,6 +58,21 @@ def encode_relax_cmd(seq: int) -> str:
     return "R %d" % (seq,)
 
 
+def encode_yaw_line_cmd(on_raw: int, off_raw: int) -> str:
+    """`L` 行を作る（ヨーの白線のしきい値。[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §8）。"""
+    for name, value in (("on_raw", on_raw), ("off_raw", off_raw)):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("%s が整数でない: %r" % (name, value))
+        if not 0 <= value <= 1023:
+            raise ValueError("%s が 0〜1023 の外: %r" % (name, value))
+    if on_raw == off_raw:
+        raise ValueError("on_raw と off_raw は同じ値ではだめ")
+    line = "L %d %d" % (on_raw, off_raw)
+    if len(line) > _IO_LINE_MAX:
+        raise ValueError("L 行が長すぎる: %r" % (line,))
+    return line
+
+
 _LEADING_JUNK = "".join(chr(c) for c in range(0x20)) + "\x7f"
 
 

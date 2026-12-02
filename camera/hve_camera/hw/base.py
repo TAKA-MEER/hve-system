@@ -89,6 +89,10 @@ class HardwareBase(ABC):
         """積んだ白線の端 `[(wl, yaw_hs, epoch)]` を取り出して空にする。**`wl` は変わったあとの状態。**"""
         return []
 
+    def set_yaw_line_thresholds(self, on_raw: int, off_raw: int) -> None:
+        """ヨーの白線のしきい値（`on_raw`・`off_raw`）を UNO へ渡す。既定は覚えるだけ（実物は送る）。"""
+        return None
+
     def yaw_epoch(self) -> int:
         """UNO の再起動（`B` 行）を受けた回数。**変わったら累計の数え始めが変わった**（ヨーの原点を捨てる）。"""
         return 0

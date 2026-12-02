@@ -66,6 +66,10 @@ class FakeHardware(HardwareBase):
         self._line_center_hs = float(FAKE_YAW_LINE_CENTER_HS)
         self._line_width_hs = float(FAKE_YAW_LINE_WIDTH_HS)
         self._yaw_line_edges: list = []
+        #: 受けた白線のしきい値（覚えるだけ。判定には使わない。yaw-home §8）
+        self.yaw_line_on_raw = 600
+        self.yaw_line_off_raw = 400
+        self.yaw_line_history: list[tuple[int, int]] = []
 
     # --- 偽の UNO のヨーの累計 -------------------------------------------------------------------------
 
@@ -135,6 +139,11 @@ class FakeHardware(HardwareBase):
 
     def yaw_epoch(self) -> int:
         return self._yaw_epoch
+
+    def set_yaw_line_thresholds(self, on_raw: int, off_raw: int) -> None:
+        self.yaw_line_on_raw = int(on_raw)
+        self.yaw_line_off_raw = int(off_raw)
+        self.yaw_line_history.append((self.yaw_line_on_raw, self.yaw_line_off_raw))
 
     def get_power_mode(self) -> str:
         return self.power_mode

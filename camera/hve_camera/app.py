@@ -60,8 +60,11 @@ from hve_camera.settings import (
     CEILING_STANDALONE_KEY,
     MOTOR_MAX_PCT_KEY,
     OWN_AXES,
+    load_yaw_line,
     save_settings,
+    save_yaw_line,
     validate_settings,
+    validate_yaw_line,
 )
 
 log = logging.getLogger(__name__)
@@ -225,6 +228,12 @@ class CameraApp:
         #: 設定。`PUT /api/settings` で**中身を入れ替える**（制御ループと同じ物を見るため）
         self._settings = settings
         self._using_defaults = using_defaults
+        #: ヨーの白線のしきい値。起動時に保存値を読んで `hw` へ渡す（昇降部につながらなくても動く）
+        try:
+            self._yaw_line, _yaw_defaults = load_yaw_line(settings_path, params)
+        except Exception:  # noqa: BLE001 - 保存先が無い試験では既定で動く
+            self._yaw_line = {"on_raw": 600, "off_raw": 400}
+        self._hw.set_yaw_line_thresholds(int(self._yaw_line["on_raw"]), int(self._yaw_line["off_raw"]))
         #: プロセス内の偽物の昇降設定（`FakeLift` は設定 API を持たないのでここで持つ）
         if self._fake_lift() is not None:
             self._fake_lift_settings: dict | None = {
@@ -671,6 +680,33 @@ class CameraApp:
         self._using_defaults = False
         return web.json_response({"settings": dict(self._settings), "using_defaults": False})
 
+    async def get_yaw_line(self, request: web.Request) -> web.Response:
+        """`GET /api/yaw_line`。**昇降部につながらなくても動く**（`/api/settings` と別）。"""
+        yaw_line, using_defaults = load_yaw_line(self._settings_path, self._params)
+        self._yaw_line = yaw_line
+        return web.json_response({**yaw_line, "using_defaults": using_defaults})
+
+    async def put_yaw_line(self, request: web.Request) -> web.Response:
+        """`PUT /api/yaw_line`。検証に通れば保存して `200`、通らなければ `400` と `errors`（保存しない）。`PUT` は `touch()` を呼ぶ。"""
+        await self._touch()
+        try:
+            data = await request.json()
+        except ValueError:
+            return web.json_response({"errors": ["JSON が読めない"]}, status=400)
+        errors = validate_yaw_line(data)
+        if errors:
+            return web.json_response({"errors": errors}, status=400)
+        try:
+            save_yaw_line(data, self._settings_path, self._params)
+        except OSError as exc:
+            log.error("しきい値を保存できなかった: %s", exc)
+            return web.json_response({"errors": [f"保存できない: {exc}"]}, status=500)
+        except (ValueError, KeyError) as exc:
+            return web.json_response({"errors": [str(exc)]}, status=400)
+        self._yaw_line = {"on_raw": int(data["on_raw"]), "off_raw": int(data["off_raw"])}
+        self._hw.set_yaw_line_thresholds(self._yaw_line["on_raw"], self._yaw_line["off_raw"])
+        return web.json_response({**self._yaw_line, "using_defaults": False})
+
     async def _lift_http_base(self) -> str | None:
         """昇降部の設定 API の起点（`http://ホスト:ポート`）。引けなければ `None`。"""
         loop = asyncio.get_running_loop()
@@ -991,6 +1027,8 @@ def create_app(
             web.get("/", camera.index),
             web.get("/api/settings", camera.get_settings),
             web.put("/api/settings", camera.put_settings),
+            web.get("/api/yaw_line", camera.get_yaw_line),
+            web.put("/api/yaw_line", camera.put_yaw_line),
             web.get("/ws", camera.ws),
             web.get("/ws/module", camera.ws_module),
             web.get("/api/snapshot", camera.get_snapshot),
