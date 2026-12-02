@@ -89,6 +89,8 @@ yaw_home_width_max_deg = 60       # 仮（白線の幅として受け付ける�
 yaw_home_max_travel_deg = 420     # 仮（1 周より少し多く。spec）
 # 操作・省電力・途切れが終わってから探し直すまで（ms）
 yaw_home_resume_ms = 1000         # 仮（操作・省電力・途切れが終わってから探し直すまで）
+# ヨーの白線のしきい値（L 行）を UNO へ送る周期（ms。DetailedDesign-yaw-home.md §8）
+yaw_line_send_period_ms = 1000     # 仮（L を送る周期。保存の直後・B の直後も送る）
 # ss-system の口（DetailedDesign-protocol-ss.md §5.1）
 # aim が途切れて（これだけ届かなくて）CMD_TIMEOUT にするまでの時間
 aim_cmd_timeout_ms = 600         # 仮
@@ -139,4 +141,5 @@ provisional = [
   "yaw_home_width_max_deg",
   "yaw_home_max_travel_deg",
   "yaw_home_resume_ms",
+  "yaw_line_send_period_ms",
 ]

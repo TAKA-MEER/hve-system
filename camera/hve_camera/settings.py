@@ -80,6 +80,12 @@ CEILING_MARGIN_MM_DEFAULT = 500
 CEILING_MARGIN_MM_MIN = 150
 CEILING_MARGIN_MM_MAX = 3000
 
+#: ヨーの白線のしきい値の設定の項目名・既定値・範囲（[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §8）。
+YAW_LINE_KEY = "yaw_line"
+YAW_LINE_DEFAULT = {"on_raw": 600, "off_raw": 400}
+YAW_LINE_MIN = 0
+YAW_LINE_MAX = 1023
+
 
 def validate_settings(
     data: Any,
@@ -173,7 +179,12 @@ def save_settings(
 
     target = _target_path(path, params)
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({axis: data[axis] for axis in axes}, ensure_ascii=False, indent=2) + "\n"
+    body: dict[str, Any] = {axis: data[axis] for axis in axes}
+    # 速度の保存でしきい値を消さない（同じファイルで互いに消さない。yaw-home §8）
+    existing = _read_existing(target)
+    if existing is not None and YAW_LINE_KEY in existing:
+        body[YAW_LINE_KEY] = existing[YAW_LINE_KEY]
+    payload = json.dumps(body, ensure_ascii=False, indent=2) + "\n"
 
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:
@@ -185,6 +196,91 @@ def save_settings(
     except BaseException:
         _unlink_quietly(tmp_name)
         raise
+
+
+def validate_yaw_line(data: Any) -> list[str]:
+    """ヨーの白線のしきい値（`{"on_raw":…, "off_raw":…}`）の検証。**通らなかった理由の一覧**を返す。"""
+    if not isinstance(data, dict):
+        return [f"設定はオブジェクトでない（{type(data).__name__}）"]
+    errors: list[str] = []
+    values: dict[str, int] = {}
+    for field in ("on_raw", "off_raw"):
+        if field not in data:
+            errors.append(f"{field}: 無い")
+        elif isinstance(data[field], bool) or not isinstance(data[field], int):
+            errors.append(f"{field}: 整数でない")
+        else:
+            values[field] = int(data[field])
+            if not YAW_LINE_MIN <= values[field] <= YAW_LINE_MAX:
+                errors.append(f"{field}: {YAW_LINE_MIN}〜{YAW_LINE_MAX} の整数にしてください")
+    if len(values) == 2 and values["on_raw"] == values["off_raw"]:
+        errors.append("on_raw と off_raw は同じ値ではだめ")
+    return errors
+
+
+def load_yaw_line(
+    path: str | os.PathLike[str] | None = None,
+    params: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, int], bool]:
+    """しきい値を読みて `(値, 既定値で動いているか)` を返す。無い・壊れている・通らないときは既定。"""
+    if params is None:
+        params = load_params()
+    try:
+        target = _target_path(path, params)
+    except KeyError:
+        return dict(YAW_LINE_DEFAULT), True
+    try:
+        with target.open(encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return dict(YAW_LINE_DEFAULT), True
+    if not isinstance(data, dict) or validate_yaw_line(data.get(YAW_LINE_KEY)):
+        return dict(YAW_LINE_DEFAULT), True
+    entry = data[YAW_LINE_KEY]
+    return {"on_raw": int(entry["on_raw"]), "off_raw": int(entry["off_raw"])}, False
+
+
+def save_yaw_line(
+    data: Any,
+    path: str | os.PathLike[str] | None = None,
+    params: Mapping[str, Any] | None = None,
+) -> None:
+    """しきい値だけを原子的に保存する。通らないものは**保存しない**（`ValueError`）。速度の設定は消さない。"""
+    if params is None:
+        params = load_params()
+    errors = validate_yaw_line(data)
+    if errors:
+        raise ValueError("; ".join(errors))
+    target = _target_path(path, params)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    body: dict[str, Any] = {}
+    existing = _read_existing(target)
+    if existing is not None:
+        for axis in _SPEED_AXES:
+            if axis in existing:
+                body[axis] = existing[axis]
+    body[YAW_LINE_KEY] = {"on_raw": int(data["on_raw"]), "off_raw": int(data["off_raw"])}
+    payload = json.dumps(body, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            fp.write(payload)
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.replace(tmp_name, target)
+    except BaseException:
+        _unlink_quietly(tmp_name)
+        raise
+
+
+def _read_existing(target: Path) -> dict[str, Any] | None:
+    """既存の保存ファイルの辞書（読めなければ `None`）。互いに消さないための読み戻し用。"""
+    try:
+        with target.open(encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _default_settings(axes: tuple = _SPEED_AXES) -> dict[str, dict[str, float]]:
