@@ -153,6 +153,7 @@ ASCII の 1 行 1 メッセージ。区切りは空白 1 つ、行末は `\n`。
 | `B` | Arduino → UnitV2 | `B <uno_ms> <fw>` | 起動した。UnitV2 は `UnoClock` をやり直す |
 | **`Y`** | Arduino → UnitV2 | `Y <uno_ms> <yaw_hs> <wl> <raw>` | **ヨーの半ステップの累計（2026-11-16。ss の口）。**起動から回した半ステップを向きつきで足し引きした数（符号つき 32 bit）。`C` 行と同じ周期で送る。UnitV2 は向きの角度に直す（[-protocol-ss.md](DetailedDesign-protocol-ss.md) §5.1）。**2026-12-01 に `wl`（白線の上か `1`／`0`）・`raw`（A0 の生の値 0〜1023）を足した**（[-yaw-home.md](DetailedDesign-yaw-home.md) §2。UnitV2 は 3 欄の古い形も読む） |
 | **`W`** | Arduino → UnitV2 | `W <uno_ms> <wl> <yaw_hs>` | **ヨーの原点取りの白線の端（2026-12-01）。**白線に入った（`wl`＝`1`）・出た（`0`）瞬間の累計。端のたびにすぐ 1 行。[-yaw-home.md](DetailedDesign-yaw-home.md) §2 |
+| **`L`** | UnitV2 → Arduino | `L <on_raw> <off_raw>` | **ヨーの原点取りのセンサのしきい値（2026-12-02）。**0〜1023 の整数・同じ値は不可（読めない行として捨てる）。1 秒ごと・保存の直後・`B` の直後に送る。古い UNO は知らない行として捨てる。[-yaw-home.md](DetailedDesign-yaw-home.md) §8 |
 | **`R`** | UnitV2 → Arduino | `R <seq>` | **外し忘れの省電力（2026-11-10）。ピッチの力を抜き、ヨーを止める。次の `M` まで抜いたまま**（途絶えても戻らない）。省電力の間は `M` の代わりに周期で送る。[-power.md](DetailedDesign-power.md) §2 |
 
 **汎用の 4 状態への直し方（UnitV2 の `classify_srf02()`）**:

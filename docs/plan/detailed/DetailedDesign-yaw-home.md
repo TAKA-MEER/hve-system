@@ -81,7 +81,11 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 | --- | --- | --- | --- |
 | `YAW_LINE_PIN` | `cam_io/src/config.h` | A0 | ユーザー（2026-12-01） |
 | `YAW_LINE_WHITE_HIGH` | `config.h` | `true` | **仮**（白で値が上がるか。実機で `Y` の `raw` を見て決める） |
-| `YAW_LINE_ON_RAW` / `YAW_LINE_OFF_RAW` | `config.h` | 600 / 400 | **仮**（白さのしきい値。実機） |
+| `YAW_LINE_ON_RAW` / `YAW_LINE_OFF_RAW` | `config.h` | 600 / 400 | **仮**（`L` 行を受けるまでの白さのしきい値。§8） |
+| `YawLine::configure` / `parse_l_line` | `io_core` | — | §8 |
+| `yaw_line_send_period_ms` | `params.toml` | 1000 | §8（`L` を送る周期） |
+| `yaw_line`（設定）・`on_raw`・`off_raw` / `GET`・`PUT /api/yaw_line` | `settings_path`・`app.py` | 600 / 400 | §8 |
+| `hw.set_yaw_line_thresholds(on_raw, off_raw)` | `hw/base.py` | — | §8（`uno_hw` は送る値を置き換えて次の周期で送る・偽物は判定に使わず覚えるだけ） |
 | `YawLine`（`update`・`white()`・`edge_hs()`） | `io_core/yaw_line.{h,cpp}` | — | §1。しきい値は `main.cpp` が `config.h` の値をコンストラクタで渡す（`WP-IO-05`） |
 | `format_w_line` | `io_codec.h` | — | §2 |
 | `yaw_home_dps` | `params.toml` | 10 | **仮**（探す速さ。設定のヨーの初期値の既定と同じ） |
@@ -101,6 +105,18 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 
 | もの | どこで |
 | --- | --- |
-| しきい値・白で上がるか・白線の幅・探す速さ | 実機（`Y` の `raw` と `state.yaw_line_raw` を見る） |
+| しきい値の値（設定で変える。§8）・白線の幅・探す速さ | 実機（設定画面の今の値を見る） |
 | 右回り・左回りの中間の差を直すか | 実機（ログの `yaw_home_shift_deg` と回った向き） |
 | 測った向きを画面に出すか | spec `H-A11`（いまは映像の上の OSD に出ている） |
+
+## 8. しきい値を設定で変える（2026-12-02。spec [Spec-ui.md](../spec/Spec-ui.md) §2.4）
+
+| 所 | 形 |
+| --- | --- |
+| 設定の値 | `yaw_line_on_raw`（白とみなす値）・`yaw_line_off_raw`（白でないとみなす値）。0〜1023 の整数・**同じ値は不可**。既定 600・400 |
+| 向き | `on > off` なら白で値が上がる（`white_high` 真）、`on < off` なら下がる（偽）。UNO は §1 の「白さ」に直して使う: 白で上がるなら白さ＝`raw`・しきい値はそのまま、下がるなら白さ＝`1023 − raw`・しきい値も `1023 − 値` |
+| 保存（カメラモジュール） | `settings_path` の JSON に **`yaw_line` のオブジェクト `{"on_raw":600,"off_raw":400}`** として足す（速度の 2 軸と同じファイル。**速度の保存で消さない・しきい値の保存で速度を消さない**）。無い・壊れているときは既定 |
+| API | **`GET /api/yaw_line`** → `{"on_raw":600,"off_raw":400,"using_defaults":true}`。**`PUT /api/yaw_line`** `{"on_raw":…,"off_raw":…}` → 検証に通れば保存して `200`、通らなければ `400` と `errors`（保存しない）。**昇降部につながっていなくても使える**（`/api/settings` と別にする理由）。`PUT` は `touch()` を呼ぶ |
+| UNO へ渡す | **新しい行 `L <on_raw> <off_raw>`**（UnitV2 → Arduino。[-protocol.md](DetailedDesign-protocol.md) §5）。`hve_camera` の送信スレッドが **`yaw_line_send_period_ms`（1000）ごと**と、保存した直後・`B` 行（UNO の再起動）を受けた直後に送る。省電力の `R` を送っている間も送る |
+| UNO が受けたとき | 値が読めて同じでなければ `YawLine::configure(white_high, on, off)` で替える。**いまの白の状態は保つ**（替えた瞬間に端を出さない。次の `update` から新しいしきい値で判定）。読めない・同じ値の行は捨てる。受けるまでは `config.h` の `YAW_LINE_*` |
+| 画面 | 設定画面に「ヨーの原点取りのセンサ」の欄: いまの値（`state.yaw_line_raw`）と白かどうか（`state.yaw_line`）を常に新しい値で出し、2 つの値の入力欄と、**この欄だけの保存ボタン**（`PUT /api/yaw_line`）。速度の保存（`PUT /api/settings`）とは別 |

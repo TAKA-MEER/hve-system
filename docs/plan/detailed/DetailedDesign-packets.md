@@ -85,6 +85,9 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 | `WP-IO-05` | 18 | **UNO にヨーの原点取りの白線**（A0・`YawLine`・`Y` に `wl`・`raw`・`W` 行。[-yaw-home.md](DetailedDesign-yaw-home.md) §1・§2） | — | 不要（実機の確認は管理担当） |
 | `WP-CAM-19` | 18 | **カメラモジュールがヨーの原点を自分で取る**（`W`・`Y` を読む・`YawHome`・探す・通るたびに直す・`yaw_rehome`・`state`・偽の白線。[-yaw-home.md](DetailedDesign-yaw-home.md) §2〜§5） | IO-05（取り決め） | 不要（偽物のモード） |
 | `WP-UI-07` | 18 | カメラモジュールの画面の「ヨーの原点を取り直す」ボタン・原点取りの表示・モックアップ・`docs/使い方.md` | CAM-19（取り決め） | 不要（偽物のモード） |
+| `WP-IO-06` | 19 | **UNO が `L` 行でヨーの白線のしきい値を替える**（`parse_l_line`・`YawLine::configure`。[-yaw-home.md](DetailedDesign-yaw-home.md) §8） | — | 不要 |
+| `WP-CAM-20` | 19 | **カメラモジュールにヨーの白線のしきい値の設定**（保存・`GET`/`PUT /api/yaw_line`・`L` を送る。§8） | IO-06（取り決め） | 不要（偽物のモード） |
+| `WP-UI-08` | 19 | 設定画面に白線のセンサの今の値・白か・しきい値の欄と保存ボタン・モックアップ・`docs/使い方.md` | CAM-20（取り決め） | 不要（偽物のモード） |
 
 **段階 5（2026-10-15 の設計変更）**: `WP-LIFTUI-02` と `WP-CAM-06` は取り決め（[-protocol.md](DetailedDesign-protocol.md) §2）が書いてあるので `WP-LIFT-06` と並べて進められる。**ただし `hold` の `duty` → `speed` は互換が無いので、3 つ揃えてから実機に入れる。**
 `WP-MEAS-01`（ストローク）で `LIFT_UM_PER_COUNT`（設計値は `WP-LIFT-09` で入れる）・速さの制御の係数・`LIFT_TOP_MM` を決める。
@@ -119,6 +122,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 **段階 17（2026-11-24。fk-system の申し送り: fk は偽の昇降部を相手に下げ終われない）**: `WP-LIFTUI-08` だけ。道具と偽物だけで、ファーム・画面・プロトコルは変えない。マージしたら fk の実装管理担当に知らせる。
 
 **段階 18（2026-12-01。ヨーの原点取り。spec [Spec-ui.md](../spec/Spec-ui.md) §1.4・[-yaw-home.md](DetailedDesign-yaw-home.md)）**: `WP-IO-05` と `WP-CAM-19` は取り決め（§2 の行の形）が書いてあるので並べてよい。`WP-UI-07` は `WP-CAM-19` の取り決め（`yaw_rehome`・`state` の欄）で並べて始めてよいが、マージは `WP-CAM-19` のあと。**互換**: 古い `hve_camera` は 5 欄の `Y` を捨てて向きが読めなくなるので、**`WP-IO-05` と `WP-CAM-19` は揃えて実機に入れる**。新しい `hve_camera` は古い `Y` を読む（原点は探さず `NO_SENSOR`）。**実機に入ったら ss-system に知らせる**（原点は自動になり、起動後しばらくヨーが自分で回る・`yaw_home` の欄）。
+
+**段階 19（2026-12-02。ヨーの白線のしきい値を設定で。spec [Spec-ui.md](../spec/Spec-ui.md) §2.4・[-yaw-home.md](DetailedDesign-yaw-home.md) §8）**: 3 つとも取り決めが書いてあるので並べてよい（マージは IO-06・CAM-20 → UI-08）。**互換は崩れない**（古い UNO は `L` を捨てて `config.h` の値のまま・古い `hve_camera` は `L` を送らない）。
 
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
@@ -876,3 +881,21 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 - 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §4・§6、spec [Spec-ui.md](../spec/Spec-ui.md) §1.4
 - 作るもの: `camera/web/app.js`（「機体の前を 0° に」ボタンを「ヨーの原点を取り直す」に置き換え、`yaw_rehome` を送る・`state.yaw_home` が `SEARCHING`・`PAUSED` なら「原点を探しています」、`FAILED` なら「原点が見つからない（取り直しで探し直す）」、`NO_SENSOR` なら「原点のセンサが読めない」を出す・`yaw_line`・`yaw_line_raw` を設定画面か状態の欄に出す）・`index.html`・`style.css`・spec のモックアップ（[mockup/index.html](../spec/mockup/index.html)）・**`docs/使い方.md`**（ボタンの使い方と「起動するとヨーが自分で回って原点を取る」・偽物の裏口 `yaw_zero` は残る）
 - 受け入れ: `node --test camera/web/tests/web.test.js`・スクロール検査・`browser_paths.js` が、`main` で前から落ちるもの以外は通る。**変異**: ボタンで `yaw_rehome` を送らない（`yaw_zero` のまま）／`SEARCHING` で表示を出さない／`FAILED` を `SEARCHING` と同じ文言にする → 赤
+
+### `WP-IO-06` UNO が `L` 行でヨーの白線のしきい値を替える
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §1・§8、[-protocol.md](DetailedDesign-protocol.md) §5
+- 作るもの: `io_codec`（`parse_l_line`: `L <on_raw> <off_raw>`。0〜1023 の整数 2 つ・同じ値・範囲外・欄の過不足は読めない）・`YawLine::configure(white_high, on, off)`（しきい値だけ替え、白の状態・`started_` は保つ）・`main.cpp`（`feed_line` で `L` を読んで、`on > off` から向きを決め、白さのしきい値に直して `configure`。M・R の扱いは変えない）・`io_core_version` を上げる・試験
+- 受け入れ: `pio test -d firmware/cam_io -e native`・`pio run -d firmware/cam_io -e uno`。変異: 同じ値を受け付ける／`on < off` で向きを逆にしない／白で下がるときに `1023 − 値` にしない／`configure` で白の状態を戻す（替えた瞬間に端が出る）／範囲外を受け付ける → 赤
+
+### `WP-CAM-20` カメラモジュールにヨーの白線のしきい値の設定
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §8・§6、[-protocol.md](DetailedDesign-protocol.md) §4・§5、[-power.md](DetailedDesign-power.md) §5（`touch()`）
+- 作るもの: `settings.py`（`yaw_line` の検証・読み・原子的な保存。**速度の 2 軸の保存と同じファイルで互いに消さない**）・`app.py`（`GET`/`PUT /api/yaw_line`。起動時に読んで `hw` へ）・`hw/base.py`・`hw/uno_hw.py`（`set_yaw_line_thresholds`・送信スレッドで `yaw_line_send_period_ms` ごと・置き換えた直後・`B` を受けた直後に `L`。`R` の間も）・`uno_link.py`（`encode_yaw_line_cmd`）・`hw/fake_hw.py`（覚えるだけ）・`params.toml`
+- 受け入れ: `.venv38/bin/python -m pytest camera/tests` が通る。変異（呼び出し側で縛る）: `PUT` が昇降部につながらないと `503` になる／しきい値の保存で速度の設定が消える（逆も）／同じ値を保存する／起動時に保存した値を `hw` へ渡さない／`L` を周期で送らない／`B` のあとすぐ送らない／`PUT` で `touch()` しない → 赤
+
+### `WP-UI-08` 設定画面に白線のセンサの欄
+
+- 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §8、spec [Spec-ui.md](../spec/Spec-ui.md) §2.4・§0.1（スクロールさせない）
+- 作るもの: `camera/web/settings.js`・`app.js`・`index.html`・`style.css`（設定画面に「ヨーの原点取りのセンサ」: いまの値・白か〈`state` から常に更新〉・2 つの入力欄・この欄だけの保存ボタン〈`PUT /api/yaw_line`。開いたとき `GET` で入れる〉・同じ値・範囲外は保存させず理由を出す）・spec のモックアップ・**`docs/使い方.md`**（感度の合わせ方: 白線の上と外で値を読み、その間に 2 つの値を置く）
+- 受け入れ: `node --test camera/web/tests/web.test.js`・`check_noscroll_web.js`・`browser_paths.js` が、`main` で前から落ちるもの（3）以外は通る。変異: 保存ボタンで `PUT /api/yaw_line` を送らない／今の値を更新しない／同じ値で保存できる → 赤
