@@ -761,8 +761,8 @@ function render() {
   const yaw = yawText(state.yaw_deg);
   $('osdY').textContent = `ヨー ${yaw}`;
   const yawHomeLine = [yawHomeText(state.yaw_home), yawLineText(state.yaw_line, state.yaw_line_raw)].filter(Boolean).join(' ');
-  $('yawHome').style.display = yawHomeLine ? '' : 'none';
-  $('yawHome').textContent = yawHomeLine;
+  $('osdYawHome').style.display = yawHomeLine ? '' : 'none';
+  $('osdYawHome').textContent = yawHomeLine;
   const busy = busyText(state.busy_label);
   $('osdBusy').style.display = busy !== null ? '' : 'none';
   $('osdBusy').textContent = busy || '';

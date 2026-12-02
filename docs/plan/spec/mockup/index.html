@@ -68,7 +68,6 @@ main{flex:1;min-height:0;display:grid;gap:var(--gap);padding:var(--gap);
 .osd span.busy{background:var(--warn);color:#000;font-weight:700}
 @container (max-width:200px){.card h2 .ttl{display:none}}
 .card h2 .yawrehome{padding:0 6px;font-size:11px;line-height:15px;margin:-1px 0;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.yawhome{flex:none;margin:-5px 0 0;font-size:11px;line-height:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stopbar{position:absolute;left:0;right:0;bottom:0;padding:6px 10px;font-weight:700;background:rgba(0,0,0,.75);border-top:3px solid var(--warn);color:var(--warn-tx);display:none;font-size:13px}
 .stopbar.ng{border-color:var(--ng);color:var(--ng-tx)}
 .stopbar.show{display:block}
@@ -215,7 +214,7 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
       <g id="world"></g>  <!-- 中身は drawScene() が描く -->
     </svg>
     <div class="guide" id="guide"><div class="h"></div><div class="v"></div><div class="box"></div></div>
-    <div class="osd"><span id="osdH">高さ —</span><span id="osdP">ピッチ 0.0°</span><span id="osdY">ヨー —</span><span class="busy" id="osdBusy" style="display:none"></span></div>
+    <div class="osd"><span id="osdH">高さ —</span><span id="osdP">ピッチ 0.0°</span><span id="osdY">ヨー —</span><span id="osdYawHome" style="display:none"></span><span class="busy" id="osdBusy" style="display:none"></span></div>
     <button class="snapbtn" id="snapBtn" title="静止画を取り寄せて重ねて表示する">静止画</button>
     <button class="guidebtn" id="toggleGuide" title="ガイド線の表示を切り替える">ガイド線</button>
     <div class="zoom" aria-label="デジタルズーム">
@@ -261,7 +260,6 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
 
     <section class="card">
       <h2><span class="ttl">カメラの向き</span><button class="hbtn yawrehome" id="yawRehome" title="ヨーの原点を捨てて自動で探し直します（ヨーが一方向に回ります）。起動時も自動で探します">ヨーの原点を取り直す</button></h2>
-      <p class="yawhome" id="yawHome" style="display:none"></p>
       <div class="pad">
         <div></div><button class="hold" data-axis="pitch_up">▲</button><div></div>
         <button class="hold" data-axis="yaw_left">◀</button>
@@ -626,8 +624,8 @@ td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
     $('osdP').textContent = `ピッチ ${S.pitch.toFixed(1)}°`;  $('cP').textContent = `↕ ${Math.round(S.pitch)}°`;
     $('osdY').textContent = `ヨー ${yawText()}`;
     const yawHomeLine = [yawHomeText(S.yawHome), yawLineText(S.yawLine, S.yawLineRaw)].filter(Boolean).join(' ');
-    $('yawHome').style.display = yawHomeLine ? '' : 'none';
-    $('yawHome').textContent = yawHomeLine;
+    $('osdYawHome').style.display = yawHomeLine ? '' : 'none';
+    $('osdYawHome').textContent = yawHomeLine;
     $('osdBusy').style.display = S.busy ? '' : 'none';  $('osdBusy').textContent = S.busy || '';
     const r = REASON[S.reason], bar = $('stopbar');
     if (r){ bar.className = 'stopbar show' + (r[0]==='ng' ? ' ng' : ''); bar.textContent = r[1]; }

@@ -780,7 +780,7 @@ test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し�
     await page.waitForFunction(() => last_state.yaw_home === 'DONE' && last_state.yaw_zeroed === true && last_state.yaw_deg !== null, null, {timeout: 60000});
     const result = await page.evaluate(() => {
       const button = document.getElementById('yawRehome');
-      const yawHome = document.getElementById('yawHome');
+      const yawHome = document.getElementById('osdYawHome');
       const lines = [];
       const show = (yawHomeState, yawLine, yawLineRaw) => {
         last_state = Object.assign({}, last_state, {yaw_home: yawHomeState, yaw_line: yawLine, yaw_line_raw: yawLineRaw});
