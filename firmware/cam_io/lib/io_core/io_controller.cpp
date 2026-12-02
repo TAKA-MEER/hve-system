@@ -57,8 +57,9 @@ void IoController::on_relax(uint16_t /*seq*/, uint32_t now_ms) {
   relaxed_ = true;
 }
 
-unsigned int IoController::format_y(uint32_t uno_ms, char* out, unsigned int out_size) {
-  return format_y_line(uno_ms, hal_->yaw_hs_total(), out, out_size);
+unsigned int IoController::format_y(uint32_t uno_ms, int wl, int raw, char* out,
+                                    unsigned int out_size) {
+  return format_y_line(uno_ms, hal_->yaw_hs_total(), wl, raw, out, out_size);
 }
 
 void IoController::tick(uint32_t now_ms) {

@@ -1,6 +1,7 @@
-// Arduino UNO の実物（DetailedDesign.md §4.5・DetailedDesign-protocol.md §5）。
+// Arduino UNO の実物（DetailedDesign.md §4.5・DetailedDesign-protocol.md §5・DetailedDesign-yaw-home.md §1・§2）。
 // Serial（D0/D1・IO_BAUD）で M 行・R 行を受けて IoController へ、SRF02 の測定ごとに C 行・Y 行、
-// 起動時に B 行を出す。組み立てて呼ぶだけで、判定（途絶・丸め）は IoController に任せる。
+// 起動時に B 行を出す。loop のたびに A0（ヨーの白線）を読んで端なら W 行をすぐ送る。
+// 組み立てて呼ぶだけで、判定（途絶・丸め）は IoController に任せる。
 // Serial にデバッグの出力を出さない（UnitV2 へ流れる）。
 #include <Arduino.h>
 #include <avr/wdt.h>
@@ -10,6 +11,7 @@
 #include "io_codec.h"
 #include "io_controller.h"
 #include "io_core_version.h"
+#include "yaw_line.h"
 
 namespace {
 
@@ -18,6 +20,8 @@ constexpr char kFwName[] = "hve_cam_io-";
 
 HalUno g_hal;
 IoController g_controller(&g_hal);
+YawLine g_yaw_line(YAW_LINE_WHITE_HIGH, YAW_LINE_ON_RAW, YAW_LINE_OFF_RAW);
+int g_yaw_line_raw = 0;
 
 char g_line[IO_LINE_MAX + 1];
 unsigned int g_len = 0;
@@ -73,6 +77,19 @@ void feed_line(char* line, uint32_t now_ms) {
   }
 }
 
+// loop のたびに A0 を読み、白線の端なら W 行をすぐ送る（DetailedDesign-yaw-home.md §1・§2）
+void poll_yaw_line(uint32_t now_ms) {
+  g_yaw_line_raw = analogRead(YAW_LINE_PIN);
+  if (g_yaw_line.update(g_yaw_line_raw, g_controller.yaw_hs())) {
+    char buf[IO_LINE_MAX + 1];
+    const unsigned int n =
+        format_w_line(now_ms, g_yaw_line.white() ? 1 : 0, g_yaw_line.edge_hs(), buf, sizeof(buf));
+    if (n > 0) {
+      send_text(buf, n);
+    }
+  }
+}
+
 void poll_serial(uint32_t now_ms) {
   while (Serial.available() > 0) {
     const int c = Serial.read();
@@ -113,6 +130,7 @@ void loop() {
   const uint32_t now_ms = millis();
   poll_serial(now_ms);
   g_controller.tick(now_ms);
+  poll_yaw_line(now_ms);
   int st = 1;
   int cm = 0;
   if (g_hal.srf02_poll(now_ms, &st, &cm)) {
@@ -121,8 +139,8 @@ void loop() {
     if (n > 0) {
       send_text(buf, n);
     }
-    // Y 行は C 行と同じ周期で送る（ヨーの半ステップの累計）
-    const unsigned int ny = g_controller.format_y(now_ms, buf, sizeof(buf));
+    // Y 行は C 行と同じ周期で送る（ヨーの半ステップの累計と今の白線の状態・A0 の生の値）
+    const unsigned int ny = g_controller.format_y(now_ms, g_yaw_line.white() ? 1 : 0, g_yaw_line_raw, buf, sizeof(buf));
     if (ny > 0) {
       send_text(buf, ny);
     }

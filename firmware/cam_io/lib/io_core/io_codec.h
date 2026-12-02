@@ -36,6 +36,12 @@ bool parse_r_line(const char* line, uint16_t* out_seq);
 // C 行（天井の測定 1 回）を作る。書き込んだ文字数（終端なし）を返す。
 // バッファが足りない・IO_LINE_MAX を超える・fw が読めないときは 0
 unsigned int format_c_line(uint32_t uno_ms, int st, int cm, char* out, unsigned int out_size);
-// Y 行（ヨーの半ステップの累計）を作る。C 行と同じ規則（足りない・長すぎるときは 0）
-unsigned int format_y_line(uint32_t uno_ms, int32_t yaw_hs, char* out, unsigned int out_size);
+// Y 行（ヨーの半ステップの累計。DetailedDesign-yaw-home.md §2）を out に作る。
+// wl は今の白線の状態（1＝白・0＝白でない）、raw は今の A0 の生の値（0〜1023）。
+// C 行と同じ規則（足りない・長すぎるときは 0）
+unsigned int format_y_line(uint32_t uno_ms, int32_t yaw_hs, int wl, int raw, char* out,
+                          unsigned int out_size);
+// W 行（白線の端。DetailedDesign-yaw-home.md §2）を out に作る。wl は変わったあとの状態、
+// yaw_hs は変わった瞬間の累計。同じ規則
+unsigned int format_w_line(uint32_t uno_ms, int wl, int32_t yaw_hs, char* out, unsigned int out_size);
 unsigned int format_b_line(uint32_t uno_ms, const char* fw, char* out, unsigned int out_size);
