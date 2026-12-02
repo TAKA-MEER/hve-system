@@ -33,6 +33,11 @@ bool parse_m_line(const char* line, IoCmd* out);
 // 読めなければ seq を 0 にして false を返す
 bool parse_r_line(const char* line, uint16_t* out_seq);
 
+// L 行（ヨーの白線のしきい値。DetailedDesign-yaw-home.md §8）を読む。
+// 形は `L <on_raw> <off_raw>`。0〜1023 の整数 2 つで、同じ値・範囲外・欄の
+// 過不足は読めない（false。読めなければ両方を 0 にする）
+bool parse_l_line(const char* line, int* on_raw, int* off_raw);
+
 // C 行（天井の測定 1 回）を作る。書き込んだ文字数（終端なし）を返す。
 // バッファが足りない・IO_LINE_MAX を超える・fw が読めないときは 0
 unsigned int format_c_line(uint32_t uno_ms, int st, int cm, char* out, unsigned int out_size);

@@ -97,6 +97,41 @@ bool parse_r_line(const char* line, uint16_t* out_seq) {
   return true;
 }
 
+bool parse_l_line(const char* line, int* on_raw, int* off_raw) {
+  if (on_raw == nullptr || off_raw == nullptr) {
+    return false;
+  }
+  *on_raw = 0;
+  *off_raw = 0;
+  if (line == nullptr) {
+    return false;
+  }
+  if (strlen(line) > IO_LINE_MAX) {
+    return false;
+  }
+  // 頭文字・区切りはきっちり見る（空白 1 つ。改行が混ざった行も捨てる）
+  if (line[0] != 'L' || line[1] != ' ') {
+    return false;
+  }
+  const char* p = line + 2;
+  long on_value = 0;
+  const char* end = nullptr;
+  if (!take_int(p, &on_value, &end) || *end != ' ' || on_value < 0 || on_value > 1023) {
+    return false;
+  }
+  p = end + 1;
+  long off_value = 0;
+  if (!take_int(p, &off_value, &end) || *end != '\0' || off_value < 0 || off_value > 1023) {
+    return false;
+  }
+  if (on_value == off_value) {
+    return false;
+  }
+  *on_raw = static_cast<int>(on_value);
+  *off_raw = static_cast<int>(off_value);
+  return true;
+}
+
 unsigned int format_c_line(uint32_t uno_ms, int st, int cm, char* out, unsigned int out_size) {
   if (out == nullptr || out_size == 0) {
     return 0;
