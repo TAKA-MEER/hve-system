@@ -264,6 +264,32 @@ async def test_uno_reboot_restarts_the_search() -> None:
     assert item.hw.yaw_running, "再起動で探し直す（変異 8 は回らない）"
 
 
+async def test_failed_then_uno_reboot_searches_and_finds_the_line() -> None:
+    """`FAILED` のあとの UNO の再起動でも、向きが分からない間は自分で探す（Spec-ui §1.4・-yaw-home.md §4）。
+
+    `FAILED` のままにしていると、再起動で探し直さない（変異）。`NO_SENSOR` のみ再起動で解かない。
+    """
+    item = Loop({"yaw_home_max_travel_deg": 10})
+    await item.step()
+    await item.run_until(lambda: item.loop.yaw_home.state == "FAILED")
+    drives_at_failed = drive_count(item.hw)
+    item.hw.reboot_uno()
+    await item.step()
+    assert item.loop.yaw_home.state == "SEARCHING", "再起動で `FAILED` から探し直す"
+    assert item.hw.yaw_running
+    assert drive_count(item.hw) > drives_at_failed, "再起動のあと自分で回る"
+    # 探し直したあとは `FAILED` にした上限では届かないので、通常の上限に戻して `DONE` まで通す
+    item.params["yaw_home_max_travel_deg"] = 420
+    await item.run_until(lambda: item.loop.yaw_home.state == "DONE")
+    assert item.tracker.zeroed() is True
+    # `DONE` した瞬間は出た端（中間から半幅）。中間に戻ると向きは 0 になる
+    for _ in range(8):
+        item.loop.hold("yaw_right", 10)
+        await item.step()
+    item.loop.release()
+    assert abs(item.tracker.deg()) <= item.params["aim_yaw_tol_deg"]
+
+
 async def test_rejected_width_pair_never_places_the_origin() -> None:
     """変異 2: 幅の確かめをしない（狭い線の組で原点を置く）→ 狭い線では原点が着かない。"""
     item = Loop()

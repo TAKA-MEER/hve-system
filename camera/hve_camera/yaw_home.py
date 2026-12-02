@@ -95,7 +95,9 @@ class YawHome:
             self._entered_hs = None
             self._tracked_wl = None
             self._search_from_hs = None
-            if self.state in (DONE, SEARCHING, PAUSED):
+            self._cleared_at_ms = None
+            # `FAILED` からも `SEARCHING` に戻る（向きが分からない間は自分で探す。Spec-ui §1.4・-yaw-home.md §4）。`NO_SENSOR` はそのまま
+            if self.state != NO_SENSOR:
                 self.state = SEARCHING
 
         # 白線が読めない（古い `Y` 行）なら `NO_SENSOR`。新しい形の `Y` が来たら `SEARCHING`
