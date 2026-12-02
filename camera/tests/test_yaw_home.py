@@ -66,6 +66,7 @@ class Loop:
 
     async def prime_searching(self) -> None:
         """1 回目は行が来る前に `PAUSED`（`IO_LOST`）になるので、`SEARCHING` まで回す。"""
+        await self.step()  # 1 回目は行が来る前で `PAUSED`。少なくとも 1 回回してから見る
         await self.run_until(lambda: self.loop.yaw_home.state == "SEARCHING", steps=40)
 
 
