@@ -104,7 +104,8 @@ def decode_aim(body: Any) -> Optional[dict]:
 class YawTracker:
     """ヨーの向きを数える。**原点を合わせたときの累計を覚え、差を角度にする。**
 
-    - 原点は人だけが合わせる（`zero()`。画面の WS の `yaw_zero`）
+    - 原点はカメラモジュールが白線で自動で取る（`set_origin_hs()`。`YawHome`）か、
+      人が偽物の裏口（`POST /api/fake` の `yaw_zero`）で合わせる（`zero()`）
     - UNO が再起動したら（`hw.yaw_epoch()` が変わる）原点を捨てる
     - 原点を合わせる前・再起動のあとは `deg()` が `None`
     """
@@ -123,6 +124,21 @@ class YawTracker:
         self._origin_hs = hs
         self._origin_epoch = self._hw.yaw_epoch()
         return True
+
+    def set_origin_hs(self, origin_hs: int | None, epoch: int) -> None:
+        """白線の中間に置いた原点の累計を置く（`YawHome` が呼ぶ）。`None` なら原点を捨てる。"""
+        self._origin_hs = None if origin_hs is None else int(origin_hs)
+        self._origin_epoch = int(epoch)
+
+    def drop_origin(self) -> None:
+        """原点を捨てる（取り直しのとき。`yaw_deg` は `null` に戻る）。"""
+        self._origin_hs = None
+
+    def origin_hs(self) -> Optional[int]:
+        """今の原点の累計（再起動で捨てられていれば `None`）。"""
+        if not self.zeroed():
+            return None
+        return self._origin_hs
 
     def zeroed(self) -> bool:
         """原点を合わせてあるか（UNO が再起動していれば `False`。原点を捨てる）。"""

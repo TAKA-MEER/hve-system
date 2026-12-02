@@ -79,9 +79,10 @@ async def send_aim(ws: Any, press: int, pitch: float | None = None, yaw: float |
 
 
 async def zero_yaw(rig: Rig) -> Any:
-    """画面（人）がヨーの正面を 0° にする。画面の WS を返す（開けたままにする）。"""
+    """ヨーの正面を 0° にする（偽物の裏口 `yaw_zero`。画面の WS の `yaw_zero` は廃止）。画面の WS を返す（開けたままにする）。"""
     ui = await rig.browser()
-    await ui.send_json({"t": "yaw_zero"})
+    resp = await rig.client.post("/api/fake", json={"yaw_zero": True})
+    assert resp.status == 200
     await wait_until(lambda: rig.camera.yaw.zeroed())
     return ui
 
@@ -239,7 +240,8 @@ async def test_state_fields_over_the_wire(rig: Rig) -> None:
     assert state is not None
     assert set(state) == {
         "t", "seq", "boot_id", "uptime_ms", "pitch_deg", "pitch_min_deg", "pitch_max_deg", "yaw_deg",
-        "yaw_dps", "yaw_zeroed", "owner", "owner_name", "owner_operator", "power", "io", "aim",
+        "yaw_dps", "yaw_zeroed", "yaw_home", "yaw_home_shift_deg",
+        "owner", "owner_name", "owner_operator", "power", "io", "aim",
     }
     assert isinstance(state["boot_id"], str) and state["boot_id"]
     assert state["uptime_ms"] == 100
@@ -404,9 +406,11 @@ async def test_pitch_outside_the_range_is_rejected_not_rounded(rig: Rig) -> None
     await pump_until(rig, lambda: record(rig)["status"] == "ARRIVED")
     assert rig.hw.pitch_deg == -45
     await zero_yaw(rig)
+    drives_before = len(rig.hw.yaw_history)
     await send_aim(ws, 5, yaw=180)  # -180 以上 180 未満
     assert record(rig)["reason"] == "TARGET_RANGE"
-    assert all(item is None for item in rig.hw.yaw_history)
+    # 受け付けない aim はヨーを回さない（原点探しの履歴は除く）
+    assert all(item is None for item in rig.hw.yaw_history[drives_before:])
 
 
 async def test_a_human_pressing_the_screen_preempts_the_aim(rig: Rig) -> None:
@@ -439,7 +443,8 @@ async def test_zeroing_the_yaw_while_ss_drives_preempts_it(rig: Rig) -> None:
     ws = await connect(rig)
     await send_aim(ws, 1, yaw=90)
     await rig.pump()
-    await ui.send_json({"t": "yaw_zero"})
+    resp = await rig.client.post("/api/fake", json={"yaw_zero": True})
+    assert resp.status == 200
     await wait_until(lambda: record(rig)["status"] == "NOT_ARRIVED")
     assert record(rig)["reason"] == "PREEMPTED"
     assert rig.camera.port.owner is None
@@ -548,7 +553,8 @@ async def test_yaw_deg_is_none_until_zeroed_and_increases_to_the_left(rig: Rig) 
 
     for _ in range(5):  # 前の hold が途絶えて止まる
         await rig.pump()
-    await ui.send_json({"t": "yaw_zero"})
+    resp = await rig.client.post("/api/fake", json={"yaw_zero": True})
+    assert resp.status == 200
     await wait_until(lambda: rig.camera.yaw.zeroed())
     assert yaw_now(rig) == 0
     await ui.send_json({"t": "hold", "axis": "yaw_left", "speed": 10})
@@ -561,7 +567,8 @@ async def test_yaw_deg_is_none_until_zeroed_and_increases_to_the_left(rig: Rig) 
 
     for _ in range(5):
         await rig.pump()
-    await ui.send_json({"t": "yaw_zero"})
+    resp = await rig.client.post("/api/fake", json={"yaw_zero": True})
+    assert resp.status == 200
     await settle()
     await ui.send_json({"t": "hold", "axis": "yaw_right", "speed": 10})
     await settle()

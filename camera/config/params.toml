@@ -75,6 +75,20 @@ power_save_pitch_deg = 0         # 仮（H-V15）
 power_save_settle_ms = 1500      # 仮
 # 無線を見る・hve_video へ /capture を送り直す周期
 power_check_period_ms = 1000     # 仮
+# ヨーの原点取り（DetailedDesign-yaw-home.md §4・§6。カメラモジュールが白線のセンサで自分で取る）
+# 探す速さ（deg/s）
+yaw_home_dps = 10                   # 仮（探す速さ。設定のヨーの初期値の既定と同じ）
+# 探す向き（+1 = 左）
+yaw_home_sign = 1                 # 仮（探す向き。+1 = 左）
+# 白線の中間の向き（機体の前から測り、正が左。既定 0）
+yaw_home_offset_deg = 0           # spec（中間 = 機体の前。取り付けのずれを直すとき実機で決める）
+# 白線の幅として受け付ける範囲（deg）
+yaw_home_width_min_deg = 2        # 仮（白線の幅として受け付ける範囲。実機）
+yaw_home_width_max_deg = 60       # 仮（白線の幅として受け付ける範囲。実機）
+# 探した量がこれを超えたら FAILED（1 周より少し多く。spec）
+yaw_home_max_travel_deg = 420     # 仮（1 周より少し多く。spec）
+# 操作・省電力・途切れが終わってから探し直すまで（ms）
+yaw_home_resume_ms = 1000         # 仮（操作・省電力・途切れが終わってから探し直すまで）
 # ss-system の口（DetailedDesign-protocol-ss.md §5.1）
 # aim が途切れて（これだけ届かなくて）CMD_TIMEOUT にするまでの時間
 aim_cmd_timeout_ms = 600         # 仮
@@ -119,4 +133,10 @@ provisional = [
   "aim_yaw_tol_deg",
   "module_ws_max_conn",
   "lift_goto_grace_ms",
+  "yaw_home_dps",
+  "yaw_home_sign",
+  "yaw_home_width_min_deg",
+  "yaw_home_width_max_deg",
+  "yaw_home_max_travel_deg",
+  "yaw_home_resume_ms",
 ]

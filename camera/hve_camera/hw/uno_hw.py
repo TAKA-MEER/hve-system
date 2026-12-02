@@ -76,6 +76,10 @@ class UnoHardware(HardwareBase):
         #: ヨーの半ステップの累計（最後の `Y` 行。`B` で `None` に戻す）と、`B` を受けた回数
         self._yaw_hs: Optional[int] = None
         self._yaw_epoch = 0
+        #: 最後の `Y` 行の白線（`wl`・`raw`。3 欄の `Y` が来たら `None` に戻す）と、積んだ端
+        self._yaw_line: Optional[bool] = None
+        self._yaw_line_raw: Optional[int] = None
+        self._yaw_line_edges: list = []
 
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._send_loop, name="hve-uno", daemon=True)
@@ -95,10 +99,21 @@ class UnoHardware(HardwareBase):
         for kind in received:
             if kind[0] == "Y":
                 self._yaw_hs = kind[2]
+                if len(kind) >= 5:
+                    self._yaw_line = bool(kind[3])
+                    self._yaw_line_raw = int(kind[4])
+                else:
+                    # 3 欄の `Y`（古い UNO）。白線は読めない
+                    self._yaw_line = None
+                    self._yaw_line_raw = None
+            elif kind[0] == "W":
+                # 白線の端。`B` の前の端は前の世代のものなので積まない（`B` で捨てる）
+                self._yaw_line_edges.append((bool(kind[2]), int(kind[3]), self._yaw_epoch))
             elif kind[0] == "B":
                 # UNO の再起動。累計は 0 から数え直す（ヨーの原点を捨てさせる）
                 self._yaw_hs = None
                 self._yaw_epoch += 1
+                self._yaw_line_edges = []
 
         gap_ms = float(self._params["ceiling_read_stale_ms"])
         idle_ms = None if self._last_drain_ms is None else now - self._last_drain_ms
@@ -134,7 +149,7 @@ class UnoHardware(HardwareBase):
                     newest = (kind, age)
         if newest is None:
             if not saw_b:
-                return None  # `Y` だけだった。天井の読み値は変えない
+                return None  # `Y`・`W` だけだった。天井の読み値は変えない
             # `B` だけだった。天井の測定は無い。
             return CeilingReading(CeilingStatus.READ_ERROR, at_ms=now)
         if restarted:
@@ -148,6 +163,19 @@ class UnoHardware(HardwareBase):
     def yaw_hs_total(self) -> Optional[int]:
         """最後の `Y` 行のヨーの半ステップの累計。`B` のあと次の `Y` が来るまでは `None`。"""
         return self._yaw_hs
+
+    def yaw_line(self) -> Optional[bool]:
+        """最後の 5 欄の `Y` 行の白線の状態。3 欄の `Y`・まだ 1 行も来ていないときは `None`。"""
+        return self._yaw_line
+
+    def yaw_line_raw(self) -> Optional[int]:
+        """最後の 5 欄の `Y` 行の A0 の生の値。読めないときは `None`。"""
+        return self._yaw_line_raw
+
+    def take_yaw_line_edges(self) -> list:
+        """積んだ白線の端を取り出して空にする。"""
+        edges, self._yaw_line_edges = self._yaw_line_edges, []
+        return edges
 
     def yaw_epoch(self) -> int:
         """`B` 行（UNO の再起動）を受けた回数。"""

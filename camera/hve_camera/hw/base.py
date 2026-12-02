@@ -77,6 +77,18 @@ class HardwareBase(ABC):
         """ヨーの半ステップの累計（UNO の `Y` 行。符号つき。**正は `drive_yaw` の `left`**）。まだ 1 行も来ていない・再起動の直後は `None`。"""
         return None
 
+    def yaw_line(self) -> bool | None:
+        """いまの白線の状態（`True`＝白）。白線を読めない（古い `Y` 行・まだ 1 行も来ていない）ときは `None`。"""
+        return None
+
+    def yaw_line_raw(self) -> int | None:
+        """いまの A0 の生の値（0〜1023）。読めないときは `None`。"""
+        return None
+
+    def take_yaw_line_edges(self) -> list:
+        """積んだ白線の端 `[(wl, yaw_hs, epoch)]` を取り出して空にする。**`wl` は変わったあとの状態。**"""
+        return []
+
     def yaw_epoch(self) -> int:
         """UNO の再起動（`B` 行）を受けた回数。**変わったら累計の数え始めが変わった**（ヨーの原点を捨てる）。"""
         return 0
