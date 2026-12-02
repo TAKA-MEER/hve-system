@@ -82,7 +82,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 | `YAW_LINE_PIN` | `cam_io/src/config.h` | A0 | ユーザー（2026-12-01） |
 | `YAW_LINE_WHITE_HIGH` | `config.h` | `true` | **仮**（白で値が上がるか。実機で `Y` の `raw` を見て決める） |
 | `YAW_LINE_ON_RAW` / `YAW_LINE_OFF_RAW` | `config.h` | 600 / 400 | **仮**（白さのしきい値。実機） |
-| `YawLine` | `io_core/yaw_line.{h,cpp}` | — | §1 |
+| `YawLine`（`update`・`white()`・`edge_hs()`） | `io_core/yaw_line.{h,cpp}` | — | §1。しきい値は `main.cpp` が `config.h` の値をコンストラクタで渡す（`WP-IO-05`） |
 | `format_w_line` | `io_codec.h` | — | §2 |
 | `yaw_home_dps` | `params.toml` | 10 | **仮**（探す速さ。設定のヨーの初期値の既定と同じ） |
 | `yaw_home_sign` | `params.toml` | 1 | **仮**（探す向き。+1＝左） |
@@ -95,7 +95,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 | `yaw_line` / `yaw_line_raw` | 画面の `state` だけ | `true`・`false`・`null` ／ 0〜1023 か `null` | 実機で確かめるため（設定画面か状態の欄に出す） |
 | `yaw_rehome` | 画面の WS | — | §4 |
 | `FAKE_YAW_LINE_CENTER_HS` / `FAKE_YAW_LINE_WIDTH_HS` | `fake_hw.py` の定数 | 683 / 171 | §5 |
-| `hw.yaw_line()` / `hw.take_yaw_line_edges()` | `hw/base.py` | 今の `wl`（`None`＝読めない）／ 積んだ端 `[(wl, yaw_hs, epoch)]` を取り出して空にする | §2・§3 |
+| `hw.yaw_line()` / `hw.yaw_line_raw()` / `hw.take_yaw_line_edges()` | `hw/base.py` | 今の `wl`（`None`＝読めない）／ 今の A0 の生の値（`None`＝読めない）／ 積んだ端 `[(wl, yaw_hs, epoch)]` を取り出して空にする | §2・§3 |
 
 ## 7. 決めないもの
 
