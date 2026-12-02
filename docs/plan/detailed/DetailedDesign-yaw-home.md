@@ -82,7 +82,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 | `YAW_LINE_PIN` | `cam_io/src/config.h` | A0 | ユーザー（2026-12-01） |
 | `YAW_LINE_WHITE_HIGH` | `config.h` | `true` | **仮**（白で値が上がるか。実機で `Y` の `raw` を見て決める） |
 | `YAW_LINE_ON_RAW` / `YAW_LINE_OFF_RAW` | `config.h` | 600 / 400 | **仮**（`L` 行を受けるまでの白さのしきい値。§8） |
-| `YawLine::configure` / `parse_l_line` | `io_core` | — | §8 |
+| `YawLine::configure` / `YawLine::configure_raw(on_raw, off_raw)` / `parse_l_line` | `io_core` | — | §8。**`L` の生の値から向き・白さのしきい値への換算は `configure_raw`（ホスト試験で縛る）。`main.cpp` は呼ぶだけ**（2026-12-02 `WP-IO-06` の指摘） |
 | `yaw_line_send_period_ms` | `params.toml` | 1000 | §8（`L` を送る周期） |
 | `yaw_line`（設定）・`on_raw`・`off_raw` / `GET`・`PUT /api/yaw_line` | `settings_path`・`app.py` | 600 / 400 | §8 |
 | `hw.set_yaw_line_thresholds(on_raw, off_raw)` | `hw/base.py` | — | §8（`uno_hw` は送る値を置き換えて次の周期で送る・偽物は判定に使わず覚えるだけ） |
