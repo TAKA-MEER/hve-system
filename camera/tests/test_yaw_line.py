@@ -261,15 +261,18 @@ async def test_l_sent_right_after_b() -> None:
 
 
 async def test_l_sent_during_r() -> None:
+    """設計 §8「省電力の `R` を送っている間も `L` を送る」。`saving` にしてから消したあとにも、周期で `L` が来ることで縛る（切り替え前の `M`/`L` で通さない）。"""
     clock = ManualClock()
     serial = FakeSerial()
     hw = UnoHardware(_params_with_yaw_period(80), clock, serial=serial)
     try:
         await hw.set_power_mode("saving", 0.0)
-        await asyncio.sleep(0.3)
-        lines = [w.decode("ascii").strip() for w in serial.written]
-        assert any(line.startswith("R ") for line in lines), lines
-        assert any(line.startswith("L ") for line in lines), "R の間も L を送る"
+        await asyncio.sleep(0.2)  # 切り替え前に作りかけた行を流す
+        serial.written.clear()
+        lines = await _wait_lines(serial, "L ", count=2)
+        assert all(line.startswith("L ") for line in lines), "R の間も周期で L を送る"
+        all_lines = [w.decode("ascii").strip() for w in serial.written]
+        assert any(line.startswith("R ") for line in all_lines), all_lines
     finally:
         await hw.close()
 
