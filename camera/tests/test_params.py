@@ -56,6 +56,7 @@ EXPECTED = {
     "yaw_home_width_max_deg": 60,
     "yaw_home_max_travel_deg": 420,
     "yaw_home_resume_ms": 1000,
+    "yaw_line_send_period_ms": 1000,
     "snapshot_min_interval_ms": 200,
     "idle_save_ms": 1800000,
     "ap_absent_ms": 60000,
@@ -98,6 +99,7 @@ EXPECTED = {
         "yaw_home_width_max_deg",
         "yaw_home_max_travel_deg",
         "yaw_home_resume_ms",
+        "yaw_line_send_period_ms",
     ],
 }
 
