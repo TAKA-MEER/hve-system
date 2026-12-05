@@ -405,6 +405,21 @@ test('6 top_detect が false のあいだ「上端の検知なし」が下段に
       null, {timeout: 3000});
     const text = await fault.innerText();
     assert.ok(text.includes('上端の検知なし'), `下段に上端の検知なしが出ていない: ${text}`);
+    // 黄の項目（ab blink）の頭に三角の注意の svg が付く（em・past には付けない。ui-th §1.2）
+    const warn = await page.evaluate(() => {
+      const box = document.getElementById('faultBox');
+      const ab = box.querySelector('.al.ab');
+      const em = box.querySelector('.al.em');
+      const past = box.querySelector('.al.past');
+      return {
+        abSvg: ab ? !!ab.querySelector('svg') : false,
+        emSvg: em ? !!em.querySelector('svg') : null,
+        pastSvg: past ? !!past.querySelector('svg') : null,
+      };
+    });
+    assert.equal(warn.abSvg, true, '黄の項目に注意の svg が付いていない');
+    assert.equal(warn.emSvg, null, '切断（em）には svg が付いている');
+    assert.equal(warn.pastSvg, null, '直近（past）には svg が付いている');
     // 持ち主や昇降部の画面の数は設定の「端末と接続」区分へ移した
     await page.click('#openSettings');
     await page.waitForSelector('#scSet.show');

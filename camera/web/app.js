@@ -616,6 +616,16 @@ function statePillSpec(state, stale, ctx) {
  * - 直近の異常（異常が消えてから `recent_fault_ms` の間。ほかに異常が無ければ）→ `past`
  * - 上端の検知なし（`top_detect` が偽。`W-1` の間）→ `blink`（黄で 1 Hz 点滅）
  */
+/**
+ * 下段（`#faultBox`）の組み立て。異常（黄の `ab`・`ab blink`）の頭に三角の注意の SVG を付ける
+ * （モックアップの `WARN` と同じ形。昇降部の画面と同じ）。切断の赤（`em`）・直近の異常（`past`）には付けない。
+ */
+const FAULT_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>';
+
+function faultBoxHtml(items) {
+  return (items || []).map((item) => `<span class="al ${item.cls}">${item.cls.startsWith('ab') ? FAULT_WARN : ''}${item.text}</span>`).join('');
+}
+
 function faultItems(state, stale, recent) {
   const s = state || {};
   const lift = s.lift || {};
@@ -1184,7 +1194,7 @@ function renderHeader(state, stale) {
   fault_state = recentFaultStep(fault_state, current, Date.now());
   const recent = fault_state.recent && !current ? {text: fault_state.recent.text, atText: clockText(fault_state.recent.atMs)} : null;
   const shown = faultItems(state, stale, recent);
-  $('faultBox').innerHTML = shown.map((item) => `<span class="al ${item.cls}">${item.text}</span>`).join('');
+  $('faultBox').innerHTML = faultBoxHtml(shown);
 
   $('screenName').textContent = $('scSet').classList.contains('show') ? '設定' : 'カメラ';
   app.classList.toggle('dev', state.fake === true);
@@ -1500,7 +1510,7 @@ if (typeof module === 'object' && module !== null) {
     holdMessage, releaseMessage, lookMessage, releaseLookMessage, viewResetMessage, lookCurve, stickLook, padLook, readCamControl, readPitchInvert,
     floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
-    ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
+    ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
   };

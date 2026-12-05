@@ -797,3 +797,20 @@ test('base が 0 のとき床からの目標はそのまま target_mm で送る'
   // base 0・入力が今と同じ → 押せない（すでに目標）
   assert.deepEqual(app.gotoReady(at(), false, 0, 2000, '1200', 1200, false), {can: false, why: 'すでに目標の高さです'});
 });
+
+/* --- 追加: 下段の異常の三角の注意の印（黄の ab にだけ svg） --- */
+test('faultBoxHtml は黄の ab・ab blink の頭に注意の svg を付ける（em・past には付けない）', () => {
+  const html = app.faultBoxHtml([
+    {cls: 'ab', text: '昇降部と切断'},
+    {cls: 'ab blink', text: '上端の検知なし'},
+    {cls: 'em', text: 'カメラモジュールと切断'},
+    {cls: 'past', text: '直近の異常'},
+  ]);
+  const parts = html.split('</span>');
+  assert.ok(parts[0].includes('<svg') && parts[0].includes('昇降部と切断'), 'ab に svg が付く');
+  assert.ok(parts[1].includes('<svg') && parts[1].includes('上端の検知なし'), 'ab blink に svg が付く');
+  assert.ok(!parts[2].includes('<svg') && parts[2].length > 0, 'em（切断の赤）に svg が付かない');
+  assert.ok(!parts[3].includes('<svg') && parts[3].length > 0, 'past（直近）には付けない');
+  assert.equal(app.faultBoxHtml([]), '');
+  assert.equal(app.faultBoxHtml(null), '');
+});
