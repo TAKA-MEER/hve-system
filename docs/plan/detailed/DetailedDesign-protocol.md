@@ -97,6 +97,8 @@
 - 判定（`ceiling_check`）は固定の `CEILING_MARGIN_MM` ではなく、**設定の値**を使う（`MEASURED` で `mm ≦ ceiling_margin_mm` → `CEILING_NEAR`）。上部モジュールからの命令・単体の操作の両方。**`PUT` が通った次の周期から**新しい値で判定する（動いている最中に大きくしたら、その場で止まりうる）。
 - `state.provisional` から `CEILING_MARGIN_MM` を外す（設定で変えられる値になったため。既定の値を実測で決めることは spec `H-V8` に残る）。
 
+**`camera_base_mm`**（整数 mm。下端でのカメラの高さ。既定 `CAMERA_BASE_MM_DEFAULT` = 1800・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000。2026-12-05。spec [Spec-ui.md](../spec/Spec-ui.md) §2）も `ceiling_margin_mm` と同じく**欠けていてもよい**: **NVS に無い** → **1800 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。**`PUT` の本文に無い** → **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`1800.5`・`"1800"` も誤り）で、**ほかの項目も保存しない**。判定には使わない（表示だけ）。
+
 ## 4. カメラモジュールの HTTP・WS（旧版からの変更だけ）
 
 | 変更 | 中身 |
@@ -107,6 +109,7 @@
 | `state.ceiling` | 自分で測った値（`status`・`mm`・`age_ms`）と、**昇降部が返した判定**（`ok`・`reason`）。カメラモジュールは許可を計算しない。**判定は、カメラモジュールが持ち主で昇降部が判定を返しているときだけ載せ、それ以外（止まっている・別の画面が持ち主・昇降部が `ceiling` を返さない）は `ok`・`reason` を `null` にする**（昇降部と切れているときは `ok: false`・`reason: LINK_LOST`）。2026-10-07 実機: 判定が無いのに `CEILING_STALE` を入れていたので、止まっている間ずっと画面が「天井 値なし」になり、上昇ボタンも薄くなっていた |
 | 画面の天井のバッジ | **判定（`reason`）があればそれで出す。無ければ自分で測った `status` で出す**（`MEASURED` → 距離・`TOO_NEAR` → 近すぎ・`NO_ECHO` → 範囲外・`READ_ERROR`／値が無い → 値なし）。**上昇ボタンを薄くするのは、昇降部と切れているときと、判定が `ok: false` のときだけ**（判定が無いだけでは薄くしない。上昇してよいかは昇降部が決める） |
 | `state.reason` | 旧版の選び方のうち、天井の理由は昇降部の `ceiling.reason` を使う。`IO_LOST`（Arduino から行が来ない）を `LINK_LOST` の次に足す |
+| 画面の WS の `look`・`release_look`・`view_reset` と `state.look`・`state.view_reset`、設定の `camera_base_mm` の中継（2026-12-05。[-ui-th.md](DetailedDesign-ui-th.md) §2・§3・§4） | `look`（`/ws` だけ。昇降の `hold` とは別に持つ）・`view_reset`（`/ws` だけ。`/ws/module` は拒む）・`camera_base_mm`（`ceiling_margin_mm` と同じ扱い） |
 
 ### 4.1 目標の高さへ・下端へのボタン（2026-11-21。spec [Spec-ui.md](../spec/Spec-ui.md) §1.7）
 

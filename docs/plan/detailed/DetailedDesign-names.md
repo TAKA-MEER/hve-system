@@ -31,6 +31,7 @@
 | `camera/hve_camera/hw/uno_hw.py` | 実物の Arduino との UART（`pyserial`）。**旧版の `hw/rpi_hw.py` を置き換える**（`rpi_hw.py` と `test_rpi_hw.py` は消す。v1 の中身は git の履歴に残る） |
 | `camera/hve_camera/hw/fake_lift.py` | 偽の昇降部（v2 の取り決めを話す。プロセス内） |
 | `camera/hve_camera/lift_resolve.py` | 昇降部の名前を引く（`lift_host` が空なら `avahi-resolve-host-name -4` で `hve-lift.local`） |
+| **`camera/hve_camera/view_reset.py`** | 視点リセットの状態機械（`ViewReset`。[-ui-th.md](DetailedDesign-ui-th.md) §3。時刻・入力を引数で受ける純粋な形） |
 | `camera/requirements.txt` ／ `requirements-dev.txt` | UnitV2 の OS に入っている版（`aiohttp==3.6.2`・`pyserial==3.4`・numpy 1.16.4・OpenCV 3.4 系）に揃えて固定 ／ ホストの試験用（`pytest-aiohttp` も aiohttp 3.6 で動く版）。**UnitV2 へは入れない**（OS のものを使う） |
 | `tools/requirements-dev.txt` | ホストの `.venv`（Python 3.10）で `tools/tests` を回すための依存。`camera/requirements-dev.txt` が 3.8 の版になるので、旧版の中身をここへ移す（`WP-BASE-02`） |
 | `camera/vendor/` | UnitV2 へ持ち込む純 Python の依存（wheel を展開したもの。いまは `tomli` だけ）。アプリは `PYTHONPATH` に足して読む |
@@ -228,6 +229,13 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 `POST /api/fake`（カメラモジュールの偽物のモードだけ）は旧版の形に、`io_lost`（真偽値。偽の Arduino が行を止める）を足す。
 偽の昇降部（`tools/fake_lift_server.py`・`hw/fake_lift.py`）は `POST /api/fake` で `height_mm`・`bottom` を変えられる。**2026-11-24 から（`WP-LIFTUI-08`）、下降で高さが 0 に着いたら自分で `bottom` を立てて `BOTTOM` で止まり、上昇で 0 を離れたら下ろす**（実物の下端スイッチの真似。fk-system の申し送り）。
 
+**下端でのカメラの高さ（2026-12-05。`WP-LIFT-22`。[-ui-th.md](DetailedDesign-ui-th.md) §4）で足すもの**。中身は [-protocol.md](DetailedDesign-protocol.md) §3（`ceiling_margin_mm` と同じ扱い）:
+
+| 名前 | 置き場 | 値 | 出どころ |
+| --- | --- | --- | --- |
+| **`LiftSettings::camera_base_mm`** / 設定の JSON の **`camera_base_mm`** | `lift_settings.h`・偽の昇降部 | 下端でのカメラの高さ [mm]（設定。NVS に保存。判定には使わない・表示だけ） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（`WP-LIFT-22`） |
+| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h`・偽の昇降部 | 1800 / 0 / 5000 | spec §2（1800 はユーザー。範囲は提案） |
+
 **偽物のモードを外とつなぐ（2026-11-22。fk-system のシミュレーション。[DetailedDesign.md](DetailedDesign.md) §4.8。`WP-CAM-18`・`WP-VIDEO-06`）で足すもの**
 
 | 名前 | 中身 |
@@ -270,6 +278,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`LiftSettings::motor_max_pct`** / JSON の **`motor_max_pct`** | `lift_settings.h` | モータへの出力の上限 [%]（設定。NVS に保存） | 同上 |
 | **`LiftController::set_motor_max_pct`** | `lift_controller.h` | 上限を `SpeedLoop` へ渡すために持たせる | [DetailedDesign.md](DetailedDesign.md) §4.1.2 |
 | **`CEILING_MARGIN_MM_DEFAULT`**（2026-11-06 に `CEILING_MARGIN_MM` から改名）/ **`CEILING_MARGIN_MM_MIN`** / **`CEILING_MARGIN_MM_MAX`** | `ceiling_check.h` | 500 / 150 / 3000 | 既定は**仮**（`H-V8`。v1 の `ceiling_margin_mm` を昇降部へ移した。spec `H-M4`）。2026-11-06 から設定 `ceiling_margin_mm` の既定値と範囲（spec Spec-ui §2.3）。判定は設定の値を使う |
+| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h` | 1800 / 0 / 5000 | spec Spec-ui §2（1800 はユーザー。範囲は提案）。2026-12-05 から設定 `camera_base_mm` の既定値と範囲（`WP-LIFT-22`）。判定には使わない（表示だけ） |
 | **`CEILING_STALE_MS`** | `ceiling_check.h` | 600 | **仮**（`H-V8`。v1 の `ceiling_stale_ms` を昇降部へ移した） |
 | 昇降の設定の既定値 | `lift_settings.h` | `lift_up` / `lift_down` とも `{min:10, max:200, init:100}`（**mm/s**） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。それまでは仮の `{10, 60, 30}`）。カメラモジュールの `settings.py` の既定・偽物の昇降部も同じ値 |
 | **`LIFT_SPEED_ABS_MAX_MM_S`** | `lift_decide.h` | 255 | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。設定の検証の上限・命令の丸め）。**画面（`firmware/lift/web`・`camera/web` の `abs_high`）・カメラモジュール（`_LIFT_SPEED_ABS_MAX_MM_S`）・偽物の昇降部・`lift_probe` も同じ値にする**。2026-11-19 の実測（出力の上限 50 %・目標 250）: 上昇はデューティ 50 % に張りついて 220〜280 mm/s（平均約 255）、下降は 37〜44 % で 240〜330 mm/s。それまでは 100（仮）→ 限界を測るため 250（仮。`WP-LIFT-19`） |
@@ -351,6 +360,9 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`pitch_backlash_settle_ms`** | 300 | **仮**（行き過ぎ点・戻りに着くまでの待ちの固定分） |
 | **`pitch_servo_dps`** | 200 | **仮**（待ち時間の見積もりに使うサーボの速さ） |
 | **`module_ws_max_conn`** | 4 | **仮**（カメラモジュールの `/ws/module` の上限。超えた新しい接続は閉じる） |
+| **`view_reset_yaw_dps`** | 30 | **仮**（視点リセットでヨーを回す速さ [deg/s]。[-ui-th.md](DetailedDesign-ui-th.md) §3） |
+| **`view_reset_margin_deg`** | 3 | **仮**（白線を抜けてから余分に進む角度） |
+| **`view_reset_pass_max_deg`** | 40 | **仮**（0° を越えても白線が無いと諦めるまで。`yaw_home_width_max_deg` ÷ 2 ＋ 10） |
 | `snapshot_min_interval_ms` | 200 | spec [Spec-ui.md](../spec/Spec-ui.md) §1.5.1（ss の静止画は 1 秒 5 枚まで。早すぎれば `429`） |
 
 ### 5.3.1 カメラモジュールの画面（`camera/web/app.js`）
@@ -384,6 +396,17 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 ### 5.5 ヨーの原点取り（2026-12-01）
 
 **[-yaw-home.md](DetailedDesign-yaw-home.md) §6 の表が正本**（UNO の `YAW_LINE_*`・`YawLine`・`format_w_line`、`params.toml` の `yaw_home_*`、`state` の `yaw_home`・`yaw_home_shift_deg`・`yaw_line`・`yaw_line_raw`、画面の WS の `yaw_rehome`、`hw.yaw_line()`・`hw.take_yaw_line_edges()`、偽物の `FAKE_YAW_LINE_*`）。画面の WS の `yaw_zero` は廃止（`POST /api/fake` の `yaw_zero` は残る）。
+
+### 5.6 画面を th-system に合わせる（2026-12-05。[-ui-th.md](DetailedDesign-ui-th.md) §7）
+
+| 名前 | 置き場 | 値 | 出どころ |
+| --- | --- | --- | --- |
+| `look` / `release_look` | 画面の WS | — | [-ui-th.md](DetailedDesign-ui-th.md) §2 |
+| `state.look` | 画面の `state` | `{"yaw_dps","pitch_dps"}`（効いている値。途切れていれば 0） | 同 |
+| `view_reset` | 画面の WS | — | 同 §3 |
+| `state.view_reset` | 画面の `state` | `{"status","rehomed"}` か `null` | 同 |
+| `ViewReset` | `camera/hve_camera/view_reset.py` | — | 同 |
+| `camera_base_mm` / `CAMERA_BASE_MM_DEFAULT` / `_MIN` / `_MAX` | 昇降部の設定・`firmware/lift` | 1800 / 0 / 5000 | spec §2（1800 はユーザー。範囲は提案） |
 
 ## 6. 廃止した名前（使い直さない）
 

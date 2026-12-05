@@ -80,6 +80,13 @@ CEILING_MARGIN_MM_DEFAULT = 500
 CEILING_MARGIN_MM_MIN = 150
 CEILING_MARGIN_MM_MAX = 3000
 
+#: 下端でのカメラの高さ [mm] の項目名・既定値・範囲（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §4。
+#: 判定には使わない（表示だけ）。昇降部の設定。整数のみ。
+CAMERA_BASE_MM_KEY = "camera_base_mm"
+CAMERA_BASE_MM_DEFAULT = 1800
+CAMERA_BASE_MM_MIN = 0
+CAMERA_BASE_MM_MAX = 5000
+
 #: ヨーの白線のしきい値の設定の項目名・既定値・範囲（[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §8）。
 YAW_LINE_KEY = "yaw_line"
 YAW_LINE_DEFAULT = {"on_raw": 600, "off_raw": 400}
@@ -128,6 +135,7 @@ def validate_settings(
         _check_motor_max_pct(data, errors)
         _check_ceiling_standalone(data, errors)
         _check_ceiling_margin_mm(data, errors)
+        _check_camera_base_mm(data, errors)
 
     return errors
 
@@ -367,6 +375,20 @@ def _check_ceiling_margin_mm(data: Mapping[str, Any], errors: list[str]) -> None
     if not CEILING_MARGIN_MM_MIN <= value <= CEILING_MARGIN_MM_MAX:
         errors.append(
             f"{CEILING_MARGIN_MM_KEY}: {CEILING_MARGIN_MM_MIN}〜{CEILING_MARGIN_MM_MAX} mm の整数にしてください"
+        )
+
+
+def _check_camera_base_mm(data: Mapping[str, Any], errors: list[str]) -> None:
+    """`camera_base_mm`（0〜5000 の整数。**無くてもよい**）を見る。真偽値・小数・文字列は通さない。"""
+    if CAMERA_BASE_MM_KEY not in data:
+        return
+    value = data[CAMERA_BASE_MM_KEY]
+    if isinstance(value, bool) or not isinstance(value, int):
+        errors.append(f"{CAMERA_BASE_MM_KEY}: 整数にしてください")
+        return
+    if not CAMERA_BASE_MM_MIN <= value <= CAMERA_BASE_MM_MAX:
+        errors.append(
+            f"{CAMERA_BASE_MM_KEY}: {CAMERA_BASE_MM_MIN}〜{CAMERA_BASE_MM_MAX} mm の整数にしてください"
         )
 
 

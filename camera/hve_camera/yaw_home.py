@@ -43,6 +43,10 @@ class YawHome:
         self._epoch: Optional[int] = None
         #: 最後に原点を置き直した量 [°]（前の原点で数えた中間の向き − `yaw_home_offset_deg`）。まだ無ければ `None`
         self._last_shift_deg: Optional[float] = None
+        #: 原点を置いた回数（視点リセットが「白線を通り抜けた」を見る。[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §3）
+        self._rehomed_count = 0
+        #: 最後に原点を取ったときの白線の幅 [°]（視点リセットの `PREPARE` が範囲を見る。無ければ `None`）
+        self._last_width_deg: Optional[float] = None
         #: この回の `SEARCHING` に入ったときに見た累計（移動量の数え始め）
         self._search_from_hs: Optional[int] = None
         #: 止める条件が消えた時刻（消えてから `yaw_home_resume_ms` 経ったら `SEARCHING`）
@@ -53,14 +57,34 @@ class YawHome:
         """最後に原点を置き直した量 [°]（画面・`/ws/module` の `state.yaw_home_shift_deg`）。"""
         return self._last_shift_deg
 
+    @property
+    def rehomed_count(self) -> int:
+        """原点を置いた回数（視点リセットが置き直しを数える）。"""
+        return self._rehomed_count
+
+    @property
+    def last_width_deg(self) -> Optional[float]:
+        """最後に原点を取ったときの白線の幅 [°]（まだ無ければ `None`）。"""
+        return self._last_width_deg
+
     def rehome(self) -> None:
         """原点を捨てて `SEARCHING` から始める（画面の WS の `yaw_rehome`。`FAILED` も解く）。"""
+        self.start_search()
+
+    def start_search(self) -> None:
+        """原点を捨てて探し始める（視点リセットの `SEARCH` から。`FAILED` も解く）。"""
         self._tracker.drop_origin()
         self._entered_hs = None
         self._tracked_wl = None
         self._search_from_hs = None
         self._cleared_at_ms = None
         self.state = SEARCHING
+
+    def stop_search(self) -> None:
+        """探すのを止める（視点リセットの `PREPARE`・`PASS`・`RETURN` の間。向きは分かっているので探さない）。"""
+        if self.state == SEARCHING:
+            self.state = PAUSED
+            self._cleared_at_ms = None
 
     def note_zeroed(self) -> None:
         """原点を外から合わせた（`POST /api/fake` の `yaw_zero`）。`DONE` にする。"""
@@ -176,6 +200,8 @@ class YawHome:
         origin = center - offset * self._steps_per_rev / 360.0 * YAW_SIGN
         self._tracker.set_origin_hs(int(round(origin)), epoch)
         self.state = DONE
+        self._rehomed_count += 1
+        self._last_width_deg = width_deg
         self._search_from_hs = None
         self._cleared_at_ms = None
 
