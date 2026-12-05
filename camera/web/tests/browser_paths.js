@@ -1273,6 +1273,8 @@ test('29 スティックを上へ倒すと、逆転では look の pitch_dps が
     const stickBox = await page.locator('#stick').boundingBox();
     const cx = stickBox.x + stickBox.width / 2;
     const cy = stickBox.y + stickBox.height / 2;
+    // Arduino 応答なしの間は十字もスティックも無効になる（camBlocked）。戻るまで待つ
+    await watcher.waitFor((s) => s.reason !== 'IO_LOST', 5000, 'IO_LOST から戻る');
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx, cy - stickBox.height * 0.45, {steps: 3}); // 上に倒す
