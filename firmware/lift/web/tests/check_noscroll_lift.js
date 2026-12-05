@@ -83,7 +83,7 @@ async function setFake(fake) {
       // 設定の区分ごと。確認ダイアログが出ていると設定のボタンが押せないので、
       // 設定の区分は先に測り、確認はあとに上から測る
       await page.click('#openSettings');
-      for (const sec of ['speed', 'height', 'conn']) {
+      for (const sec of ['speed', 'ceil', 'height', 'conn']) {
         await page.click(`#secList [data-sec=${sec}]`);
         await check(page, `${orient.name} settings ${sec} ${state.name}`);
       }

@@ -585,10 +585,11 @@ test('6 天井のバッジに使わない理由が出る・設定の切り替え
     });
     await page.click('#openSettings');
     await page.waitForSelector('#scSet.show');
-    const box = page.locator('#stBody input[data-axis="ceiling_standalone"]');
+    await page.click('#secList button[data-sec=ceil]');
+    const box = page.locator('#stStandalone');
     assert.equal(await box.isChecked(), true, '既定は入');
     await box.uncheck();
-    await page.click('#saveSpeed');
+    await page.click('#saveCeil');
     await waitBadge('使わない（設定が切）');
     assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
     assert.equal(JSON.parse(puts[0]).ceiling_standalone, false, 'PUT に ceiling_standalone: false が載る');
@@ -598,9 +599,10 @@ test('6 天井のバッジに使わない理由が出る・設定の切り替え
     await page.click('#setBack');
     await page.click('#openSettings');
     await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
     assert.equal(await box.isChecked(), false, '開き直すと切のまま');
     await box.check();
-    await page.click('#saveSpeed');
+    await page.click('#saveCeil');
     await waitBadge('使う');
     assert.equal(JSON.parse(puts[1]).ceiling_standalone, true, '入に戻す PUT');
     assert.ok((await badge()).length > 0);
@@ -661,14 +663,15 @@ test('8 天井の閾値は範囲の外で PUT を出さず、保存すると PUT
     });
     await page.click('#openSettings');
     await page.waitForSelector('#scSet.show');
-    const input = page.locator('#stBody input[data-axis="ceiling_margin_mm"]');
+    await page.click('#secList button[data-sec=ceil]');
+    const input = page.locator('#stMargin');
     assert.equal(await input.inputValue(), '500', '既定は 500');
     await input.fill('149');
-    assert.equal(await page.locator('#saveSpeed').isDisabled(), true, '149 は保存できない');
-    await page.locator('#saveSpeed').click({force: true}).catch(() => {});
+    assert.equal(await page.locator('#saveCeil').isDisabled(), true, '149 は保存できない');
+    await page.locator('#saveCeil').click({force: true}).catch(() => {});
     assert.equal(puts.length, 0, `範囲の外では PUT を出さない（${JSON.stringify(puts)}）`);
     await input.fill('2500');
-    await page.click('#saveSpeed');
+    await page.click('#saveCeil');
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
     await page.click('#setBack');
     assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
@@ -678,6 +681,7 @@ test('8 天井の閾値は範囲の外で PUT を出さず、保存すると PUT
 
     await page.click('#openSettings');
     await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
     assert.equal(await input.inputValue(), '2500', '開き直すと反映されている');
     await page.click('#setBack').catch(async () => { await page.keyboard.press('Escape'); });
 

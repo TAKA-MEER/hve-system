@@ -761,6 +761,18 @@ function buildSettingsBody(settings, provisional) {
   settings_draft[SETTING_CEILING_MARGIN.key] =
     marginCurrent === undefined || marginCurrent === null ? SETTING_CEILING_MARGIN.default : marginCurrent;
   settings_draft[SETTING_CEILING.key] = (settings || {})[SETTING_CEILING.key] !== false;
+  // 天井の区分（#stStandalone / #stMargin）。昇降部が対応していなければ押せない
+  const supported = (settings || {})[SETTING_CEILING.key] !== undefined
+    || (settings || {})[SETTING_CEILING_MARGIN.key] !== undefined;
+  settings_draft.__unsupported = !supported;
+  $('stStandalone').checked = settings_draft[SETTING_CEILING.key];
+  $('stMargin').value = settings_draft[SETTING_CEILING_MARGIN.key];
+  $('stStandalone').disabled = !supported;
+  $('stMargin').disabled = !supported;
+  $('saveCeil').disabled = !supported;
+  $('stCeilNote').textContent = supported
+    ? '上部モジュールの距離計から天井までこの距離以下なら上昇しない（既定 500）'
+    : 'この昇降部は天井の設定に対応していません（古いファーム。保存しても送りません）';
 
   const body = $('stBody');
   body.innerHTML = SETTING_AXES.map((axis) => {
@@ -769,9 +781,7 @@ function buildSettingsBody(settings, provisional) {
       .join('');
     return `<tr data-key="${axis.key}"><td>${axis.name}</td>${cells}<td>${axis.unit}</td></tr>`;
   }).join('') +
-    `<tr data-key="${SETTING_MOTOR.key}"><td class="wrapcell">${SETTING_MOTOR.name}</td><td colspan="3"><input type="number" inputmode="decimal" data-axis="${SETTING_MOTOR.key}" value="${settings_draft[SETTING_MOTOR.key]}"></td><td>${SETTING_MOTOR.unit}</td></tr>` +
-    `<tr data-key="${SETTING_CEILING_MARGIN.key}"><td class="wrapcell">${SETTING_CEILING_MARGIN.name}</td><td colspan="3"><input type="number" inputmode="decimal" data-axis="${SETTING_CEILING_MARGIN.key}" value="${settings_draft[SETTING_CEILING_MARGIN.key]}"></td><td>${SETTING_CEILING_MARGIN.unit}</td></tr>` +
-    `<tr data-key="${SETTING_CEILING.key}"><td colspan="5" class="wrapcell"><label class="chk"><input type="checkbox" data-axis="${SETTING_CEILING.key}"${settings_draft[SETTING_CEILING.key] ? ' checked' : ''}>${SETTING_CEILING.name}<span class="cdesc">${SETTING_CEILING.note}</span></label></td></tr>`;
+    `<tr data-key="${SETTING_MOTOR.key}"><td class="wrapcell">${SETTING_MOTOR.name}</td><td colspan="3"><input type="number" inputmode="decimal" data-axis="${SETTING_MOTOR.key}" value="${settings_draft[SETTING_MOTOR.key]}"></td><td>${SETTING_MOTOR.unit}</td></tr>`;
   body.querySelectorAll('input').forEach((input) => {
     input.addEventListener('input', () => {
       if (input.dataset.axis === SETTING_CEILING.key) {
@@ -792,7 +802,7 @@ function validateSettingsInputs() {
   const {errors} = validateSettingsDraft(settings_draft);
   const badKeys = {};
   for (const error of errors) badKeys[error.key] = true;
-  for (const axis of [...SETTING_AXES, SETTING_CEILING_MARGIN]) {
+  for (const axis of SETTING_AXES) {
     const row = document.querySelector(`#stBody tr[data-key="${axis.key}"]`);
     if (!row) continue;
     const bad = !!badKeys[axis.key];
@@ -800,6 +810,10 @@ function validateSettingsInputs() {
   }
   $('stErr').textContent = settingsErrorText(errors);
   $('saveSpeed').disabled = errors.length > 0;
+  // 天井の区分は天井の 2 項目の誤りでだけ無効にする
+  const ceilBad = errors.some((e) => e.key === SETTING_CEILING.key || e.key === SETTING_CEILING_MARGIN.key);
+  const ceilEl = $('saveCeil');
+  if (ceilEl) ceilEl.disabled = ceilBad || (settings_draft && settings_draft.__unsupported === true);
   return errors.length === 0;
 }
 /** 速度の設定（+出力上限と天井）をまとめて送る。camera_base_mm は今の値を載せる */
@@ -846,6 +860,14 @@ function savedToast(saved) {
   setTimeout(() => toast.classList.remove('show'), 1500);
 }
 async function saveSpeedSettings() {
+  if (!validateSettingsInputs()) return;
+  const payload = speedPayload();
+  if (await putSettings(payload)) savedToast(payload);
+}
+/** 天井の区分の保存（速度の設定も一緒に送る。欠けると昇降部が 400 を返す） */
+async function saveCeilSettings() {
+  settings_draft[SETTING_CEILING.key] = $('stStandalone').checked;
+  settings_draft[SETTING_CEILING_MARGIN.key] = $('stMargin').value;
   if (!validateSettingsInputs()) return;
   const payload = speedPayload();
   if (await putSettings(payload)) savedToast(payload);
@@ -898,7 +920,10 @@ function initApp() {
       document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('show', p.dataset.pane === button.dataset.sec));
     });
   });
+  $('stStandalone').addEventListener('input', () => { settings_draft[SETTING_CEILING.key] = $('stStandalone').checked; validateSettingsInputs(); });
+  $('stMargin').addEventListener('input', () => { settings_draft[SETTING_CEILING_MARGIN.key] = $('stMargin').value; validateSettingsInputs(); });
   $('saveSpeed').addEventListener('click', saveSpeedSettings);
+  $('saveCeil').addEventListener('click', saveCeilSettings);
   $('saveBase').addEventListener('click', saveBaseSetting);
   $('acOk').addEventListener('click', () => {
     if (arm_confirm_stop === null) return;
