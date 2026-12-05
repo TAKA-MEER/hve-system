@@ -214,3 +214,24 @@ async def test_view_reset_restarts() -> None:
     rig.loop.start_view_reset()
     state = await rig.step()
     assert state["view_reset"]["status"] == "MOVING"
+
+
+async def test_view_reset_from_inside_goes_out_first_through_the_loop() -> None:
+    """変異 8 の芯（呼び出し側で縛る）。`DONE` 直後は白線の内側。まず反対側（左）へ回ってから通る。"""
+    rig = Loop()
+    await rig.prime_done()
+    rig.loop.start_view_reset()
+    await rig.step()
+    assert rig.hw.yaw_direction == "left", "先に外（左）へ出る"
+    await rig.run_until(lambda: rig.loop.view_reset_state()["status"] == "DONE")
+    assert rig.loop.view_reset_state() == {"status": "DONE", "rehomed": True}
+
+
+async def test_zoom_does_not_cancel_the_view_reset() -> None:
+    """変異 12 の芯。倍率ではやめない。"""
+    rig = Loop()
+    rig.loop.start_view_reset()
+    await rig.loop.set_zoom(2)
+    state = await rig.step()
+    assert state["view_reset"]["status"] == "MOVING"
+    assert state["zoom"] == 2.0

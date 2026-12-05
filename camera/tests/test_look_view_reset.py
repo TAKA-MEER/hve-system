@@ -192,6 +192,22 @@ async def test_look_preempts_the_ss_aim() -> None:
         await rig.stop()
 
 
+async def test_view_reset_calls_touch_to_wake_from_saving() -> None:
+    """変異 11 の芯。`view_reset` は操作に数える（省電力中なら戻る）。"""
+    rig = Rig(use_fake_lift=True)
+    await rig.start()
+    try:
+        await rig.pump(1_800_000)
+        await rig.pump(1_500)
+        assert rig.hw.power_mode == "saving"
+        ws = await rig.browser()
+        await ws.send_json({"t": "view_reset"})
+        await wait_until(lambda: rig.hw.power_mode == "active")
+        assert rig.camera.control.view_reset_state() is not None
+    finally:
+        await rig.stop()
+
+
 async def test_aim_cancels_the_view_reset() -> None:
     """ss の `aim`（ピッチを置く）で視点リセットはやめる。"""
     rig = Rig()
