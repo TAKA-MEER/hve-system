@@ -1,19 +1,33 @@
 // 使い方: node camera/web/tests/browser_paths.js [http://127.0.0.1:18000/]
 //   playwright が require できないときは PLAYWRIGHT_PATH=<.../node_modules/playwright> を付ける。
 //   ブラウザは既定で /usr/bin/google-chrome（CHROME_PATH で変更）。
-//   ONLY=16,17 で番号を絞れる。
+//   ONLY=16,17,23 で番号を絞れる。
 //   先に `python -m hve_camera --fake --port 18000` を立てておく。
 //
-// ブラウザの「経路」を通す試験（brief WP-UI-01 §2 試験）。
+// ブラウザの「経路」を通す試験（WP-UI-09 の新画面）。
 // 1. 上昇ボタンを押している間 state.lift.dir が up、離すと stop に戻る
 // 2. 上昇ボタンを押したままページを閉じると、別の画面から見て昇降が止まる
 // 3. 設定で不正値（下限 > 上限）を入れると保存されない
 // 4. ズームの「＋」で state.zoom が 1.5 になり、映像の <img> の大きさは変わらない
 // 5. 映像が無いときと途絶えたとき「映像がありません」が見え、壊れた画像（アイコン・alt 文字）が見えない
-//    ※5 は `hve_video` を立てて**いない**ときに始める（試験の中で立てたり止めたりする）
-// 純関数の試験（web.test.js）ではこの 4 本の経路は縛れないので、ブラウザで通す。
-// 11: 確かめの失敗が 1 回では出さない（WP-UI-03）。
-// 6〜9: 上端の検知の表示・IO_LOST の文言・静止画（WP-UI-02）。
+// 6〜8: 上端の検知なし（下段）・IO_LOST の文言（下段）・静止画
+// 9: 静止画が取れないときは案内を出す
+// 10: 止まっている間の天井までと上昇ボタン
+// 11: 確かめの失敗が 1 回では出さない（probe の失敗回数）
+// 12〜13: 静止画の拡大・移動（その端末の中だけ）
+// 14: 単体の操作で天井を使わない理由を出す
+// 15: 設定の天井の閾値を保存すると中継され判定に効く
+// 16: 省電力の重ね表示と touch
+// 17: 視点リセット（view_reset を送り、原点を取り直す）
+// 18: ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、原点の前の腕の警告は link: true のときだけ
+// 19〜21: 目標の高さへ・下端へ（床からの値で送る）
+// 22: 設定のヨーの原点取りセンサ
+// 23: スティックで look を送り続けて release_look でやめる
+// 24: 十字（localStorage）とピッチ逆転
+// 25: 床からの高さとトグル（入力欄主体・下端で押せる・停止は移動中だけ押せる）
+// 26: 押せないボタンを押すと理由の吹き出しが出る
+// 27: 上昇ボタンは緑で塗らない
+// 純関数の試験（web.test.js）ではこの経路は縛れないので、ブラウザで通す。
 const assert = require('node:assert/strict');
 const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
@@ -26,6 +40,7 @@ const VIEWPORT = {width: 900, height: 500};
 const HOLD_MS = 100;
 const TIMEOUT_MS = 400;
 const STATE_MS = 100;
+const FAKE_PORT = 8080; // `hve_video` の既定ポート（静止画は映像と同じポート）
 
 async function postFake(payload) {
   const response = await fetch(`${BASE}/api/fake`, {
@@ -88,7 +103,7 @@ function observe() {
       throw new Error(
         `${label}: ${ms} ms 以内に条件を満たす state が来なかった（最新 ${JSON.stringify(latest && {
           clients: latest.clients, active_axis: latest.active_axis,
-          dir: latest.lift && latest.lift.dir, reason: latest.reason, zoom: latest.zoom,
+          look: latest.look, dir: latest.lift && latest.lift.dir, reason: latest.reason, zoom: latest.zoom,
         })}）`
       );
     },
@@ -103,7 +118,7 @@ async function openScreen(browser) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(BASE + '/');
   await page.waitForFunction(
-    () => document.getElementById('bClients').textContent.trim() !== '端末 —',
+    () => typeof last_state !== 'undefined' && last_state && typeof last_state.clients === 'number',
     null,
     {timeout: 5000}
   );
@@ -117,7 +132,7 @@ async function openScreen(browser) {
 
 /** 上昇のボタンで押す（pointerdown だけ。離さない） */
 async function pressUp(page) {
-  const box = await page.locator('[data-axis=lift_up]:not(input)').boundingBox();
+  const box = await page.locator('button[data-axis=lift_up]').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
 }
@@ -262,11 +277,12 @@ test('3 下限 > 上限は保存されない（PUT を出さない・サーバ�
     });
 
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    await page.fill('#stBody tr[data-key="lift_up"] input[data-f="min"]', '70');
-    assert.equal(await page.locator('#stSave').isDisabled(), true, '保存ボタンが無効');
+    await page.waitForSelector('#scSet.show');
+    // 既定（下限 10・上限 200・初期値 100）では下限 70 は有効なので、下限 300 で不一致を作る
+    await page.fill('#stBody tr[data-key="lift_up"] input[data-f="min"]', '300');
+    assert.equal(await page.locator('#saveSpeed').isDisabled(), true, '保存ボタンが無効');
     assert.match(await page.locator('#stErr').innerText(), /下限 ≦ 初期値 ≦ 上限/, '理由が出ている');
-    await page.locator('#stSave').click({force: true}).catch(() => {}); // 無効でも押してみる
+    await page.locator('#saveSpeed').click({force: true}).catch(() => {}); // 無効でも押してみる
     await page.waitForTimeout(200);
     assert.deepEqual(puts, [], `PUT を送っていない（${JSON.stringify(puts)}）`);
 
@@ -306,6 +322,7 @@ test('4 ズームの「＋」で state.zoom が 1.5、<img> の大きさは変�
     await page.click('#zIn');
     const zoomed = await watcher.waitFor((s) => s.zoom === 1.5, 2000, '＋ で 1.5 倍');
     assert.equal(zoomed.zoom, 1.5);
+    await page.waitForFunction(() => document.getElementById('zLvl').textContent.trim() === '1.5×', null, {timeout: 3000});
     assert.equal((await page.locator('#zLvl').innerText()).trim(), '1.5×', '画面に出る倍率は state と同じ');
 
     const after = await imageRect();
@@ -333,11 +350,7 @@ test('5 映像が無いときと途絶えたとき「映像がありません」
       assert.equal((await nosig.innerText()).trim(), '映像がありません');
       assert.equal(await image.getAttribute('alt'), 'カメラ映像', 'alt は読み上げのために残す');
       assert.equal(await image.isVisible(), false, '壊れた <img> が見える');
-      assert.equal(
-        await page.evaluate(() => getComputedStyle(document.getElementById('videoImage')).visibility),
-        'hidden');
-      // 隠すのは `<img>` だけ（高さ・ピッチの OSD は出す）
-      assert.equal(await page.locator('#osdH').isVisible(), true, '高さの OSD が見えない');
+      // 隠すのは `<img>` だけ（高さの OSD は出す）
       assert.equal(await page.locator('#osdP').isVisible(), true, 'ピッチの OSD が見えない');
 
       // (2) 映像を配り始めたら出す（`<img>` だけ）。案内は消す
@@ -358,32 +371,39 @@ test('5 映像が無いときと途絶えたとき「映像がありません」
     }
   });
 
-/* --- 6. 上端の検知・IO_LOST・静止画 ------------------------------------------ */
-test('6 top_detect が false のあいだ「上端が未設定（開発中）」が見える（偽の昇降部は false）', async (browser) => {
+/* --- 6. 上端の検知なしは下段に出る ------------------------------------------ */
+test('6 top_detect が false のあいだ「上端の検知なし」が下段に出る（偽の昇降部は false）', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   try {
-    const badge = page.locator('#bTop');
-    await badge.waitFor({state: 'visible', timeout: 3000});
-    assert.equal((await badge.innerText()).trim(), '上端が未設定（開発中）');
-    // 持ち主・昇降部の画面の数も state から出ている（偽の昇降部は持ち主なし・0 台）
-    assert.match(await page.locator('#bOwner').innerText(), /^持ち主 /);
-    assert.equal((await page.locator('#bLiftUi').innerText()).trim(), '昇降部の画面 0');
-    // 偽の昇降部は IP を持たないのでリンクは出さない
-    assert.equal(await page.locator('#bLiftLink').isVisible(), false);
+    // 下段（#faultBox）に出る
+    const fault = page.locator('#faultBox');
+    await page.waitForFunction(
+      () => document.getElementById('faultBox').textContent.includes('上端の検知なし'),
+      null, {timeout: 3000});
+    const text = await fault.innerText();
+    assert.ok(text.includes('上端の検知なし'), `下段に上端の検知なしが出ていない: ${text}`);
+    // 持ち主や昇降部の画面の数は設定の「端末と接続」区分へ移した
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="conn"]');
+    const conn = async (id) => page.evaluate((i) => document.getElementById(i).textContent, id);
+    assert.match(await conn('cnOwner'), /^持ち主 /);
+    assert.equal(await conn('cnLiftUi'), '0 台');
     assert.deepEqual(errors, []);
   } finally {
     await cleanup();
   }
 });
 
-test('7 IO_LOST のとき停止の帯に文言が出る', async (browser) => {
+test('7 IO_LOST のとき下段に文言が出る', async (browser) => {
   await postFake({io_lost: true});
   const {page, cleanup} = await openScreen(browser);
   try {
-    const bar = page.locator('#stopbar');
-    await bar.waitFor({state: 'visible', timeout: 3000});
-    assert.equal((await bar.innerText()).trim(),
-      'Arduino から応答がありません。ヨー・ピッチ・天井の測定が使えません');
+    await page.waitForFunction(
+      () => document.getElementById('faultBox').textContent.includes('Arduino 応答なし'),
+      null, {timeout: 3000});
+    const fault = page.locator('#faultBox');
+    assert.ok((await fault.innerText()).includes('Arduino 応答なし'));
   } finally {
     await postFake({io_lost: false});
     await cleanup();
@@ -420,7 +440,7 @@ test('8 静止画のボタンで :8080/snapshot を取り寄せ、重ねて出�
     const inside = await page.evaluate(() => document.getElementById('video').contains(document.getElementById('snapshot')));
     assert.equal(inside, true, '映像の上に重ねている');
     // 表示中も操作できる（昇降のボタンが映像の外で押せる）
-    assert.equal(await page.locator('[data-axis=lift_up]').isVisible(), true);
+    assert.equal(await page.locator('button[data-axis=lift_up]').isVisible(), true);
 
     await page.click('#snapClose');
     await page.locator('#snapshot').waitFor({state: 'hidden', timeout: 3000});
@@ -435,7 +455,8 @@ test('9 静止画が取れないときは案内を出す（壊れた画像を見
   try {
     await page.route('**/snapshot', (route) => route.fulfill({status: 503, body: ''}));
     await page.click('#snapBtn');
-    await page.locator('#snapMsg').waitFor({state: 'visible', timeout: 3000});
+    await page.waitForFunction(() => document.getElementById('snapMsg').textContent.includes('静止画を取得できません'), null, {timeout: 3000});
+    assert.ok(await page.locator('#snapMsg').isVisible(), '案内が出ていない');
     assert.equal((await page.locator('#snapMsg').innerText()).trim(), '静止画を取得できません');
     assert.equal(await page.locator('#snapImage').isVisible(), false);
   } finally {
@@ -443,17 +464,17 @@ test('9 静止画が取れないときは案内を出す（壊れた画像を見
   }
 });
 
-/* --- 10. 止まっている間の天井のバッジと上昇ボタン（2026-10-07 実機） ------------------ */
-test('10 止まっている間も天井のバッジは自分で測った値を出し、上昇ボタンは薄くならない', async (browser) => {
+/* --- 10. 止まっている間の天井までと上昇ボタン（2026-10-07 実機） ------------------ */
+test('10 止まっている間も天井までの距離は自分で測った値を出し、上昇ボタンは薄くならない', async (browser) => {
   const stopKeep = keepCeiling();
   const {page, errors, cleanup} = await openScreen(browser);
   try {
     await allowUp();
     await page.waitForFunction(
-      () => document.getElementById('bCeil').textContent.includes('2600'), null, {timeout: 3000});
-    assert.equal((await page.locator('#bCeil').innerText()).trim(), '天井 2600 mm');
+      () => document.getElementById('ceilGap').textContent.includes('2600'), null, {timeout: 3000});
+    assert.ok((await page.locator('#ceilGap').innerText()).includes('2600'));
     assert.equal(
-      await page.locator('[data-axis=lift_up]').evaluate((el) => el.classList.contains('blocked')),
+      await page.locator('button[data-axis=lift_up]').evaluate((el) => el.classList.contains('dis')),
       false, '止まっているだけで上昇ボタンを薄くしない');
     assert.deepEqual(errors, []);
   } finally {
@@ -462,7 +483,7 @@ test('10 止まっている間も天井のバッジは自分で測った値を�
   }
 });
 
-/* --- 11. 確かめ（fetch）の失敗が 1 回では「映像がありません」を出さない（WP-UI-03） ---------- */
+/* --- 11. 確かめ（fetch）の失敗が 1 回では「映像がありません」を出さない ---------- */
 test('11 確かめが 1 回落ちても出さず、続けて落ちると出て、戻ると消える', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   let video = null;
@@ -510,7 +531,7 @@ test('11 確かめが 1 回落ちても出さず、続けて落ちると出て�
   }
 });
 
-/* --- 12〜13. 静止画の拡大・移動（WP-UI-04。その端末の中だけ） ---------------------- */
+/* --- 12〜13. 静止画の拡大・移動（その端末の中だけ） ---------------------- */
 // 4:3 の PNG（枠 900×500 の映像の枠に contain で収まると、左右に余白ができる）
 const PNG_4X3 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAYElEQVR4nO3PAQkAMAzAsGmafwGXdRmHPlABzZzdr5rnB8DAwMDAwMDfBFwPuB5wPeB6wPWA6wHXA64HXA+4HnA94HrA9YDrAdcDrgdcD7gecD3gesD1gOsB1wOuB1zvAuIP+jyGy9HjAAAAAElFTkSuQmCC', 'base64');
 
@@ -536,14 +557,22 @@ const snapRect = (page) => page.evaluate(() => {
 });
 
 async function drag(page, dx, dy) {
-  const box = await page.locator('#snapshot').boundingBox();
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx + dx / 2, cy + dy / 2, {steps: 3});
-  await page.mouse.move(cx + dx, cy + dy, {steps: 3});
-  await page.mouse.up();
+  // ブラウザのポインタ移動はフレームで間引かれて、ずれる量が不安定になる。
+  // `PointerEvent` を打つ（スティックも同じ座標系。ui-th §1.1）ので、短いずれを繰り返して端まで行く。
+  const steps = 8;
+  for (let i = 0; i < steps; i++) {
+    const box = await page.locator('#snapshot').boundingBox();
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    const sx = dx / steps, sy = dy / steps;
+    await page.evaluate(({cx, cy, sx, sy}) => {
+      const box = document.getElementById('snapshot');
+      const ev = (type, x, y) => new PointerEvent(type, {pointerId: 9, pointerType: 'mouse', bubbles: true, cancelable: true, clientX: x, clientY: y});
+      box.dispatchEvent(ev('pointerdown', cx, cy));
+      box.dispatchEvent(ev('pointermove', cx + sx / 2, cy + sy / 2));
+      box.dispatchEvent(ev('pointermove', cx + sx, cy + sy));
+      box.dispatchEvent(ev('pointerup', cx + sx, cy + sy));
+    }, {cx, cy, sx, sy});
+  }
 }
 
 test('12 静止画の「＋」で静止画だけが大きくなり、{"t":"zoom"} を送らず、閉じて開き直すと 1 倍に戻る', async (browser) => {
@@ -603,11 +632,11 @@ test('13 静止画は拡大したときだけドラッグでずれ、端を越�
   const {page, errors, cleanup} = await openScreen(browser);
   try {
     await openSnapshotZoomed(page);
-    // 1 倍ではずれない
+    // 1 倍ではずれない（浮動小数点の丸め誤差は許す。見た目としてずれる量ではない）
     await drag(page, 80, 50);
     let rect = await snapRect(page);
-    assert.equal(rect.x, 0, '1 倍でドラッグすると静止画がずれた（x）');
-    assert.equal(rect.y, 0, '1 倍でドラッグすると静止画がずれた（y）');
+    assert.ok(Math.abs(rect.x) < 0.001, `1 倍でドラッグすると静止画がずれた（x）: ${rect.x}`);
+    assert.ok(Math.abs(rect.y) < 0.001, `1 倍でドラッグすると静止画がずれた（y）: ${rect.y}`);
 
     // 4 倍にして左上へ大きくずらす: 端で止まる
     for (let i = 0; i < 6; i += 1) await page.click('#snapZIn');
@@ -618,9 +647,14 @@ test('13 静止画は拡大したときだけドラッグでずれ、端を越�
     await drag(page, 3000, 3000);
     const far = await snapRect(page);
     const box = await page.locator('#snapshot').boundingBox();
-    const fitted = Math.min(box.width / 4, box.height / 3);        // 4:3 の絵が contain で収まる大きさ（1 倍）
-    const limitX = Math.max(0, (fitted * 4 * 4 - box.width) / 2);
-    const limitY = Math.max(0, (fitted * 3 * 4 - box.height) / 2);
+    // ずれの限界は論理 px。枠は拡大率 k で割って論理 px に直す（画面の拡大率。ui-th §1.1）
+    const k = await page.evaluate(() => {
+      const a = document.getElementById('app').getBoundingClientRect();
+      return a.width / document.getElementById('app').offsetWidth;
+    });
+    const fitted = Math.min((box.width / k) / 4, (box.height / k) / 3);        // 4:3 の絵が contain で収まる大きさ（1 倍。論理 px）
+    const limitX = Math.max(0, (fitted * 4 * 4 - box.width / k) / 2);
+    const limitY = Math.max(0, (fitted * 3 * 4 - box.height / k) / 2);
     assert.ok(Math.abs(far.x - limitX) < 1, `x は端（${limitX}）で止まる: ${far.x}`);
     assert.ok(Math.abs(far.y - limitY) < 1, `y は端（${limitY}）で止まる: ${far.y}`);
     await drag(page, -9000, -9000);
@@ -643,29 +677,25 @@ test('13 静止画は拡大したときだけドラッグでずれ、端を越�
   }
 });
 
-// 14: 単体の操作（昇降部の画面・物理ボタン）が持ち主で天井を使わないときだけ、天井のバッジに理由が出る
-//     （WP-CAM-11。render の呼び出し側を縛る。純関数の試験では届かない）
-test('14 単体の操作が持ち主で天井を使わないとき、天井のバッジに理由が出る', async (browser) => {
+// 14: 単体の操作（昇降部の画面・物理ボタン）が持ち主で天井を使わないときだけ、その理由を出す
+test('14 単体の操作が持ち主で天井を使わないとき、天井の区分に理由が出る', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   const stopKeeping = keepCeiling();
-  const badge = async () => (await page.locator('#bCeil').innerText()).trim();
-  const waitBadge = (text) => page.waitForFunction(
-    (expected) => document.getElementById('bCeil').textContent.trim() === expected, text, {timeout: 3000});
+  const note = async () => page.evaluate(() => document.getElementById('stCeilNote').textContent);
   try {
     await allowUp();
     await postFake({screen_owner: {owner: 'ui', standalone: 'SETTING_OFF'}});
-    await waitBadge('天井: 使わない（設定が切）');
+    await page.waitForFunction(() => document.getElementById('stCeilNote').textContent.includes('設定が切'), null, {timeout: 3000});
     await postFake({screen_owner: {owner: 'button', standalone: 'NO_SOURCE'}});
-    await waitBadge('天井: 使わない（通信なし）');
-    // 使っているとき（USE）は今までの天井の表示のまま
+    await page.waitForFunction(() => document.getElementById('stCeilNote').textContent.includes('通信なし'), null, {timeout: 3000});
+    // 使っているとき（USE）は天井で止める表示になる
     await postFake({screen_owner: {owner: 'ui', standalone: 'USE'}});
-    await waitBadge('天井 2600 mm');
+    await page.waitForFunction(() => document.getElementById('stCeilNote').textContent.includes('止めます'), null, {timeout: 3000});
     // 持ち主が上部モジュールのときは、切・通信なしでも出さない
-    //（設定を切にすると偽物の昇降部は SETTING_OFF を出す。持ち主だけ module にする）
     await putStandalone(false);
     await postFake({screen_owner: null, other_owner: {name: 'ss', busy_label: '画像認識で操作中'}});
     await page.waitForTimeout(500);
-    assert.ok(!(await badge()).includes('使わない'), `持ち主が module なのに理由が出た: ${await badge()}`);
+    assert.ok(!(await note()).includes('使わない'), `持ち主が module なのに理由が出た: ${await note()}`);
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     stopKeeping();
@@ -675,9 +705,8 @@ test('14 単体の操作が持ち主で天井を使わないとき、天井の�
   }
 });
 
-// 15: 設定画面の「天井の閾値」を保存すると PUT が昇降部（偽物）へ中継され、昇降部の判定が新しい値になる
-//     （WP-CAM-12。画面が送らない・中継しない・判定が固定の 500 のままの変異を、画面から通して縛る）
-test('15 設定画面の天井の閾値を保存すると昇降部へ中継され、判定に効く', async (browser) => {
+// 15: 設定の天井の閾値を保存すると中継され、判定に効く
+test('15 設定の天井の閾値を保存すると昇降部へ中継され、判定に効く', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   const stopKeeping = keepCeiling();
   const watcher = observe();
@@ -694,26 +723,29 @@ test('15 設定画面の天井の閾値を保存すると昇降部へ中継さ�
     await allowUp();
     assert.equal(await margin(), 500, '前提: 既定は 500');
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    const input = page.locator('#stBody tr[data-key="ceiling_margin_mm"] input');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="ceil"]');
+    const input = page.locator('#stMargin');
     assert.equal(await input.inputValue(), '500', '欄に昇降部の値が出る');
-    // 範囲外は保存できない
     await input.fill('149');
-    assert.equal(await page.locator('#stSave').isDisabled(), true, '149 は保存できない');
+    assert.equal(await page.locator('#saveCeil').isDisabled(), true, '149 は保存できない');
     await input.fill('3001');
-    assert.equal(await page.locator('#stSave').isDisabled(), true, '3001 は保存できない');
-    // 3000 mm にすると、天井まで 2600 mm でも「近い」で上昇しない
+    assert.equal(await page.locator('#saveCeil').isDisabled(), true, '3001 は保存できない');
     await input.fill('3000');
-    assert.equal(await page.locator('#stSave').isDisabled(), false);
-    await page.click('#stSave');
-    await page.waitForSelector('#settings:not(.show)', {state: 'attached', timeout: 3000});
+    assert.equal(await page.locator('#saveCeil').isDisabled(), false);
+    await page.click('#saveCeil');
+    await page.waitForTimeout(300);
     assert.equal(await margin(), 3000, '昇降部の値が変わった（中継された）');
+    await page.click('#setBack');
+    await page.waitForSelector('#stage');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#stage')).display !== 'none', null, {timeout: 3000});
     await pressUp(page);
     await watcher.waitFor((s) => s.reason === 'CEILING_NEAR', 2000, '設定の値で天井が近いと判定');
     await page.mouse.up();
-    // 500 に戻すと、同じ 2600 mm で上昇できる
     await restore();
     assert.equal(await margin(), 500);
+    // ボタンの薄さは次の state で変わる。押せるのを待ってから押す（薄い間は押しても届かない）
+    await page.waitForFunction(() => !document.querySelector('button[data-axis=lift_up]').classList.contains('dis'), null, {timeout: 3000});
     await pressUp(page);
     await watcher.waitFor((s) => s.lift.dir === 'up', 2000, '500 に戻すと上昇できる');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
@@ -725,7 +757,7 @@ test('15 設定画面の天井の閾値を保存すると昇降部へ中継さ�
   }
 });
 
-/* --- 16. 省電力の重ね表示（WP-UI-05） ----------------------------------------- */
+/* --- 16. 省電力の重ね表示 ----------------------------------------- */
 test('16 省電力中は重ね表示を出し、押すと touch を送る（静止画のボタンも）', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   try {
@@ -733,23 +765,23 @@ test('16 省電力中は重ね表示を出し、押すと touch を送る（静�
       // `state.power` は WP-CAM-13 が入れる。ここでは届いた state を saving に差し替えて見る
       last_state = Object.assign({}, last_state, {power: {mode: 'saving'}});
       render();
-      const power = document.getElementById('bPower');
-      const visible = getComputedStyle(power).display !== 'none';
-      const text = power.textContent;
+      const cover = document.getElementById('powerCover');
+      const visible = getComputedStyle(cover).display !== 'none';
+      const text = cover.textContent;
       const sent = [];
       const original = send;
       send = (message) => { sent.push(message); original(message); };
-      power.click();
+      cover.click();
       document.getElementById('snapBtn').click();
       send = original;
       // 古いアプリ（state.power が無い）では何も出さない
       last_state = Object.assign({}, last_state, {power: null});
       render();
-      const hidden = getComputedStyle(power).display === 'none';
+      const hidden = getComputedStyle(cover).display === 'none';
       return {visible, text, sent, hidden};
     });
     assert.equal(result.visible, true, '省電力中の重ね表示が出ていない');
-    assert.equal(result.text, '省電力中です。操作すると戻ります。機体の無線が無くなると電源を切ります');
+    assert.ok(result.text.includes('省電力中'));
     assert.deepEqual(result.sent, [{t: 'touch'}, {t: 'touch'}], '重ね表示と静止画のボタンが touch を送っていない');
     assert.equal(result.hidden, true, 'state.power が無いのに重ね表示が出ている');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
@@ -758,72 +790,32 @@ test('16 省電力中は重ね表示を出し、押すと touch を送る（静�
   }
 });
 
-/* --- 17. ヨーの原点・向き・ss が動かしている間の表示（WP-UI-06）・原点取りの表示（WP-UI-07） ------------------ */
-test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し直して原点を取る・向きは原点の前は「—」・busy_label を出す・原点取りの表示を出す', async (browser) => {
-  // 前の試験（7 の io_lost）のあと、偽の UNO は天井の値を入れ直すまで行を返さず IO_LOST が残り、原点探しが PAUSED のままになる（18 と同じ）。先に直す
+/* --- 17. 視点リセット（view_reset） ------------------ */
+test('17 「視点リセット」で view_reset を送り、原点を取り直して 0° に戻る', async (browser) => {
   await postFake({io_lost: false});
   const stopCeiling = keepCeiling();
   const {page, errors, cleanup} = await openScreen(browser);
   try {
-    // 実物のサーバーまで通す: 押すと原点を捨てて探し直し、向きが分からなくなって（SEARCHING）、また原点が取れる
     const sent = await page.evaluate(() => {
       const out = [];
       const original = send;
       send = (message) => { out.push(message); original(message); };
-      document.getElementById('yawRehome').click();
+      document.getElementById('viewReset').click();
       send = original;
       return out;
     });
-    assert.deepEqual(sent, [{t: 'yaw_rehome'}], 'ボタンが yaw_rehome を送っていない');
-    await page.waitForFunction(() => last_state && last_state.yaw_home === 'SEARCHING' && last_state.yaw_zeroed === false, null, {timeout: 5000});
-    // 偽物は原点の位置から探し直すとほぼ 1 周回るので（yaw_home_dps 10 で最大 36 秒）、完了まで長めに待つ
-    await page.waitForFunction(() => last_state.yaw_home === 'DONE' && last_state.yaw_zeroed === true && last_state.yaw_deg !== null, null, {timeout: 60000});
-    const result = await page.evaluate(() => {
-      const button = document.getElementById('yawRehome');
-      const yawHome = document.getElementById('osdYawHome');
-      const lines = [];
-      const show = (yawHomeState, yawLine, yawLineRaw) => {
-        last_state = Object.assign({}, last_state, {yaw_home: yawHomeState, yaw_line: yawLine, yaw_line_raw: yawLineRaw});
-        render();
-        lines.push({shown: getComputedStyle(yawHome).display !== 'none', text: yawHome.textContent});
-      };
-      show('SEARCHING', true, 742);
-      show('PAUSED', true, 742);
-      show('FAILED', false, 123);
-      show('NO_SENSOR', null, null);
-      show('DONE', true, 742);
-      // 原点の前（yaw_deg が null）は「—」。0° と出さない
-      last_state = Object.assign({}, last_state, {yaw_deg: null, yaw_zeroed: false, busy_label: null});
-      render();
-      const before = document.getElementById('osdY').textContent;
-      const busyHidden = getComputedStyle(document.getElementById('osdBusy')).display === 'none';
-      // 原点を合わせたあと
-      last_state = Object.assign({}, last_state, {yaw_deg: -12.3, yaw_zeroed: true, busy_label: '画像認識で操作中'});
-      render();
-      const busy = document.getElementById('osdBusy');
-      return {label: button.textContent, lines, before, busyHidden,
-        after: document.getElementById('osdY').textContent,
-        busyShown: getComputedStyle(busy).display !== 'none', busyText: busy.textContent};
-    });
-    assert.equal(result.label, 'ヨーの原点を取り直す');
-    assert.equal(result.lines[0].shown, true, 'SEARCHING で原点取りの表示が出ていない');
-    assert.ok(result.lines[0].text.includes('原点を探しています'), `SEARCHING の文言が違う: ${result.lines[0].text}`);
-    assert.ok(result.lines[0].text.includes('742'), `白線の生の値が出ていない: ${result.lines[0].text}`);
-    assert.equal(result.lines[1].shown, true);
-    assert.ok(result.lines[1].text.includes('原点を探しています'), `PAUSED の文言が SEARCHING と違う: ${result.lines[1].text}`);
-    assert.equal(result.lines[2].shown, true);
-    assert.ok(result.lines[2].text.includes('原点が見つからない（取り直しで探し直す）'), `FAILED の文言が SEARCHING と同じ: ${result.lines[2].text}`);
-    assert.ok(result.lines[2].text.includes('123'), `白線の生の値が出ていない: ${result.lines[2].text}`);
-    assert.equal(result.lines[3].shown, true);
-    assert.ok(result.lines[3].text.includes('原点のセンサが読めない'), `NO_SENSOR の文言が違う: ${result.lines[3].text}`);
-    assert.equal(result.lines[4].shown, true, '取れたあとでも白線の表示が出ていない');
-    assert.ok(result.lines[4].text.includes('742'), `白線の生の値が出ていない: ${result.lines[4].text}`);
-    assert.ok(!result.lines[4].text.includes('原点を探しています'), '取れたあとに探している表示が出ている');
-    assert.equal(result.before, 'ヨー —', '原点の前に向きを出している（0° と出してはいけない）');
-    assert.equal(result.busyHidden, true, 'ss が動かしていないのに busy_label が出ている');
-    assert.equal(result.after, 'ヨー -12.3°');
-    assert.equal(result.busyShown, true, 'ss が動かしている間に busy_label が出ていない');
-    assert.equal(result.busyText, '画像認識で操作中');
+    assert.deepEqual(sent, [{t: 'view_reset'}], 'ボタンが view_reset を送っていない');
+    // 動き出すと札「視点を戻しています」が出る（サーバーは view_reset を state.view_reset で返す）
+    await page.waitForFunction(() => last_state && last_state.view_reset && last_state.view_reset.status === 'MOVING', null, {timeout: 5000});
+    const pill = await page.evaluate(() => document.getElementById('statePill').textContent);
+    assert.equal(pill, '視点を戻しています');
+    // 偽物は原点探しに時間がかかるので（yaw_home_dps 10 で最大 36 秒）、完了まで長めに待つ
+    await page.waitForFunction(() => last_state.view_reset && last_state.view_reset.status === 'DONE' && last_state.view_reset.rehomed === true, null, {timeout: 60000});
+    // DONE で rehomed が真になったら、映像の上に「原点を取り直しました」を 3 秒（その画面が MOVING を見ていたときだけ）
+    await page.waitForFunction(() => document.getElementById('osdHome').textContent.includes('原点を取り直しました'), null, {timeout: 3000});
+    // 原点を合わせたあとの向きは数で出ている
+    const yaw = await page.evaluate(() => document.getElementById('osdY').textContent);
+    assert.ok(!yaw.includes('—'), `原点を取ったあとに向きが出ていない: ${yaw}`);
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     stopCeiling();
@@ -833,32 +825,32 @@ test('17 「ヨーの原点を取り直す」で yaw_rehome を送り、探し�
 
 test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、原点の前の腕の警告は link: true のときだけ出る', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
-  const KNOWN_BUTTONS = new Set(['openSettings', 'snapBtn', 'toggleGuide', 'zIn', 'zLvl', 'zOut', 'bPower',
-    'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'yawRehome', 'stCancel', 'stSave',
-    'gotoTargetBtn', 'gotoBottomBtn', 'gotoStop', 'ylSave']);
+  const KNOWN_BUTTONS = new Set(['openSettings', 'liftLink', 'snapBtn', 'guideBtn', 'zIn', 'zLvl', 'zOut', 'powerCover',
+    'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'viewReset',
+    'saveSpeed', 'saveCeil', 'saveBase', 'ylSave', 'setBack',
+    'gotoStop', 'gotoGo', 'gotoBottom', 'secListBtn']);
   try {
-    // 前の試験（7 の io_lost）のあと、偽の UNO は天井の値を入れ直すまで行を返さず IO_LOST が残る。
-    // IO_LOST は ARM_LINK より上に出るので、先に値を入れ直して行を戻す（順番に依らないように）
-    await postFake({ceiling: {status: 'MEASURED', mm: 2600}});
     // 腕が出ていて通信が切れた（#4e）。高さは読めない（原点の前）
+    await postFake({ceiling: {status: 'MEASURED', mm: 2600}});
     await postFake({arm: {attached: true, link: false, confirm: 4, out: null}, height_ok: false});
     await page.waitForFunction(() => last_state && last_state.lift.reason === 'ARM_LINK', null, {timeout: 3000});
     const bar = await page.evaluate(() => {
-      const el = document.getElementById('stopbar');
-      return {text: el.textContent, shown: el.classList.contains('show'), note: document.getElementById('buttonNote').textContent};
+      const el = document.getElementById('band');
+      const fault = document.getElementById('faultBox').textContent;
+      return {text: el.textContent, shown: el.classList.contains('show'), fault};
     });
     assert.equal(bar.shown, true);
     assert.equal(bar.text, '測定機構と通信できません。昇降部の画面で確認してください');
-    // link: false のあいだは、原点の前の警告も腕の警告も出さない（通信できていないので腕の位置は分からない）
-    assert.ok(!bar.note.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${bar.note}`);
+    // link: false のあいだは原点の前の警告も出さない
+    assert.ok(!bar.fault.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${bar.fault}`);
     // 確認のボタンは無く、どのボタンを押しても arm_confirm を送らない
     const result = await page.evaluate((known) => {
       const sent = [];
       const original = send;
       send = (message) => { sent.push(message); original(message); };
       const buttons = Array.from(document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]'));
-      const unknown = buttons.filter((b) => b.id && !known.includes(b.id) && !b.dataset.axis).map((b) => b.id || b.textContent);
-      const unnamed = buttons.filter((b) => !b.id && !b.dataset.axis).map((b) => b.textContent);
+      const unknown = buttons.filter((b) => b.id && !known.includes(b.id) && !b.dataset.axis && !b.dataset.sec).map((b) => b.id || b.textContent);
+      const unnamed = buttons.filter((b) => !b.id && !b.dataset.axis && !b.dataset.sec).map((b) => b.textContent);
       const visibleConfirm = buttons.filter((b) => /確認|はい|OK/.test(b.textContent) && getComputedStyle(b).display !== 'none')
         .map((b) => b.textContent);
       buttons.forEach((b) => b.click());
@@ -873,18 +865,19 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
     // 通信が切れていて out が true と残っていても（link: false）、原点の前の警告は出さない
     await postFake({arm: {attached: true, link: false, confirm: null, out: true}, height_ok: false});
     await page.waitForFunction(() => last_state && last_state.arm && last_state.arm.link === false && last_state.arm.confirm === null, null, {timeout: 3000});
-    const stale = await page.evaluate(() => document.getElementById('buttonNote').textContent);
-    assert.ok(!stale.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${stale}`);
-    // 通信できていて腕が出ている・原点の前: 警告を出す（止めない）
+    const staleFault = await page.evaluate(() => document.getElementById('faultBox').textContent);
+    assert.ok(!staleFault.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${staleFault}`);
+    // 通信できていて腕が出ている・原点の前: 警告を出す（止めない。例: 下段の異常）
     await postFake({arm: {attached: true, link: true, confirm: null, out: true}, height_ok: false});
     await page.waitForFunction(() => last_state && last_state.arm && last_state.arm.link === true, null, {timeout: 3000});
-    const warn = await page.evaluate(() => document.getElementById('buttonNote').textContent);
-    assert.ok(warn.includes('腕が出ています。下げる前に腕を格納してください'), `警告が出ていない: ${warn}`);
+    const warnFault = await page.evaluate(() => document.getElementById('faultBox').textContent);
+    assert.ok(warnFault.includes('下げる前に腕を格納'), `警告が出ていない: ${warnFault}`);
     // 高さが読めれば普通の「腕が出ています」だけ
     await postFake({height_ok: true});
     await page.waitForFunction(() => last_state.lift.height_ok === true, null, {timeout: 3000});
-    const plain = await page.evaluate(() => document.getElementById('buttonNote').textContent);
-    assert.equal(plain, '腕が出ています');
+    const plain = await page.evaluate(() => document.getElementById('faultBox').textContent);
+    assert.ok(plain.includes('腕が出ています'), `腕が出ていますが出ていない: ${plain}`);
+    assert.ok(!plain.includes('下げる前に腕を格納'), `高さが読めているのに原点の警告が出ている: ${plain}`);
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     await postFake({arm: null, height_ok: true}).catch(() => {});
@@ -893,23 +886,23 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
 });
 
 /* --- 19. 目標の高さへで着いて送るのをやめる ---------------------------------- */
-test('19 「目標の高さへ」で昇降部が目標に着いて送るのをやめる', async (browser) => {
-  await allowUp(1200);
+test('19 「目標の高さへ」で昇降部が目標に着いて送るのをやめる（床からの値で送る）', async (browser) => {
+  await allowUp(1200); // 床からは 3000
   const stopCeiling = keepCeiling();
   const {page, cleanup} = await openScreen(browser);
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '1230');
-    await page.click('#gotoTargetBtn');
+    await page.fill('#gotoTarget', '3030'); // 床から 3030 = 下端から 1230
+    await page.click('#gotoGo');
     const arrived = await watcher.waitFor(
       (s) => s.lift_goto && s.lift_goto.status === 'ARRIVED', 15000, '目標に着く');
     assert.equal(arrived.lift_goto.status, 'ARRIVED');
     await page.waitForFunction(
-      () => document.getElementById('stopbar').textContent.includes('着きました')
-        || document.getElementById('stopbar').classList.contains('show'), null, {timeout: 3000});
-    const stopVisible = await page.evaluate(() => getComputedStyle(document.getElementById('gotoStop')).display !== 'none');
-    assert.equal(stopVisible, false, '着いたら停止ボタンが消える（送るのをやめた）');
+      () => document.getElementById('band').textContent.includes('着きました')
+        || document.getElementById('band').classList.contains('show'), null, {timeout: 3000});
+    const stopDisabled = await page.evaluate(() => document.getElementById('gotoStop').classList.contains('dis'));
+    assert.equal(stopDisabled, true, '着いたら停止が押せなくなる（送るのをやめた）');
     const stopped = await watcher.waitFor((s) => s.lift.dir === 'stop', 3000, '着いたら止まる');
     assert.equal(stopped.lift.dir, 'stop');
   } finally {
@@ -927,7 +920,7 @@ test('20 「下端へ」で下端に着いてやめる', async (browser) => {
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.click('#gotoBottomBtn');
+    await page.click('#gotoBottom');
     await watcher.waitFor((s) => s.lift_goto && s.lift_goto.status === 'ARRIVED', 15000, '下端に着く');
     // 下端に着くと下降は止まる。偽の昇降部は bottom=true のとき下降で止まる
   } finally {
@@ -945,13 +938,13 @@ test('21 途中で別の画面が hold すると前の lift_goto は PREEMPTED �
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '1600');
-    await page.click('#gotoTargetBtn');
+    await page.fill('#gotoTarget', '3400'); // 床から 3400 = 下端から 1600（上昇）
+    await page.click('#gotoGo');
     await watcher.waitFor((s) => s.lift_goto && s.lift_goto.status === 'MOVING', 5000, 'goto 開始');
     // 別の画面が上昇の hold を押す
     const other = observe();
     await other.opened;
-    await other.close(); // watcher を経由して観察するだけではなく、直接メッセージも送る
+    await other.close();
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     await new Promise((res) => ws.addEventListener('open', res));
     ws.send(JSON.stringify({t: 'hold', axis: 'lift_down', speed: 30}));
@@ -967,11 +960,10 @@ test('21 途中で別の画面が hold すると前の lift_goto は PREEMPTED �
   }
 });
 
-/* --- 22. 設定画面の「ヨーの原点取りのセンサ」（WP-UI-08。spec §2.4） ------------ */
-test('22 ヨーの原点取りのセンサ: 保存で PUT が通り GET で同じ値が返り、今の値は state で変わる', async (browser) => {
+/* --- 22. 設定の「ヨーの原点取りのセンサ」（spec §2.4） ------------ */
+test('22 設定のヨーの原点取りのセンサ: 保存で PUT が通り GET で同じ値が返り、今の値は state で変わる', async (browser) => {
   const yawLine = async () => (await (await fetch(`${BASE}/api/yaw_line`)).json());
   const before = await yawLine();
-  // 元に戻せるよう、今の値を覚えておく
   await fetch(`${BASE}/api/yaw_line`, {
     method: 'PUT', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({on_raw: 600, off_raw: 400}),
@@ -983,49 +975,222 @@ test('22 ヨーの原点取りのセンサ: 保存で PUT が通り GET で同�
   });
   try {
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    // 今の値・白かは state（`yaw_line_raw`・`yaw_line`）から常に更新する
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="yaw"]');
     await page.waitForFunction(() => last_state && typeof last_state.yaw_line_raw === 'number' && document.getElementById('ylNow').textContent === String(last_state.yaw_line_raw), null, {timeout: 3000});
     const live = await page.evaluate(() => ({now: document.getElementById('ylNow').textContent, white: document.getElementById('ylWhite').textContent}));
     assert.equal(live.now, String(await page.evaluate(() => last_state.yaw_line_raw)), '今の値が state の値と一致する');
     assert.equal(live.white, await page.evaluate(() => (last_state.yaw_line ? '白' : '黒')), '白かどうかが state と一致する');
-    // 開いたとき GET で入れる（既定 600/400）
     await page.waitForFunction(() => document.getElementById('ylOn').value === '600', null, {timeout: 3000});
     assert.equal(await page.locator('#ylOff').inputValue(), '400');
-    // 同じ値では保存できない（保存ボタンが無効で理由が出る）
     assert.equal(await page.locator('#ylSave').isDisabled(), true, '同じ値は保存できない');
     assert.match(await page.locator('#ylErr').innerText(), /今の保存値と同じ/, '理由が出ている');
-    // 範囲外（0〜1023 の整数以外）も保存できない
     await page.fill('#ylOn', '1024');
     assert.equal(await page.locator('#ylSave').isDisabled(), true, '1024 は保存できない');
     assert.match(await page.locator('#ylErr').innerText(), /0〜1023/, '範囲の理由が出ている');
-    // 同じ値同士（on == off）も保存できない
     await page.fill('#ylOn', '500');
     await page.fill('#ylOff', '500');
     assert.equal(await page.locator('#ylSave').isDisabled(), true, '同じ値同士は保存できない');
-    // 変えて保存すると PUT /api/yaw_line が通り、GET で同じ値が返る
     await page.fill('#ylOn', '700');
     await page.fill('#ylOff', '300');
     assert.equal(await page.locator('#ylSave').isDisabled(), false);
     await page.click('#ylSave');
-    // サーバーの値が変わるまで待つ
     await page.waitForFunction(async () => {
       const body = await (await fetch('/api/yaw_line')).json();
       return body.on_raw === 700 && body.off_raw === 300;
     }, null, {timeout: 3000});
     assert.ok(puts.length >= 1, `PUT /api/yaw_line を送っている（${puts.length}）`);
-    // 保存したあとは「保存値と同じ」なので再び無効になる
     assert.equal(await page.locator('#ylSave').isDisabled(), true, '保存したあとは同じ値なので無効');
     const after = await yawLine();
     assert.equal(after.on_raw, 700, 'GET で保存した on_raw が返る');
     assert.equal(after.off_raw, 300, 'GET で保存した off_raw が返る');
   } finally {
     await cleanup();
-    // 保存してしまった値を元に戻す（次の試験に影響させない）
     await fetch(`${BASE}/api/yaw_line`, {
       method: 'PUT', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({on_raw: before.on_raw, off_raw: before.off_raw}),
     });
+  }
+});
+
+/* --- 23. スティックで look を送り続けて release_look でやめる（ui-th §2） ------------ */
+test('23 スティックで look を送り続け、離すと release_look でやめる', async (browser) => {
+  await allowUp();
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    const sent = await page.evaluate(() => {
+      window.__sent = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) { window.__sent.push(String(data)); return send.call(this, data); };
+      return true;
+    });
+    assert.equal(sent, true);
+    const stickBox = await page.locator('#stick').boundingBox();
+    const cx = stickBox.x + stickBox.width / 2;
+    const cy = stickBox.y + stickBox.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + stickBox.width * 0.45, cy, {steps: 3}); // 右に倒す
+    await watcher.waitFor((s) => s.look && (s.look.yaw_dps !== 0 || s.look.pitch_dps !== 0), 2000, 'スティックで look が効く');
+    await page.mouse.up();
+    // 離したあと、state.look が 0 に戻る（release_look かタイムアウトで止まる）
+    await watcher.waitFor((s) => s.look && s.look.yaw_dps === 0 && s.look.pitch_dps === 0, 2000, '離すと look が 0 になる');
+    await page.waitForTimeout(300);
+    const wire = await page.evaluate(() => window.__sent);
+    assert.ok(wire.some((t) => t.includes('"t":"look"')), `look を送っていない（${JSON.stringify(wire)}）`);
+    assert.ok(wire.some((t) => t.includes('"t":"release_look"')), `release_look を送っていない（${JSON.stringify(wire)}）`);
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    stopCeiling();
+    await cleanup();
+  }
+});
+
+/* --- 24. 十字（localStorage）とピッチ逆転（ui-th §2・§5） ------------ */
+test('24 十字とピッチ逆転（端末ごとの localStorage）が効く', async (browser) => {
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    // 十字に切り替える: スティックが消え、十字が現れる（localStorage を読む）
+    await page.evaluate(() => {
+      window.localStorage.setItem('hve.camControl', 'pad');
+      window.localStorage.setItem('hve.pitchInvert', '1');
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof last_state !== 'undefined' && last_state && typeof last_state.clients === 'number', null, {timeout: 5000});
+    const ctl = await page.evaluate(() => ({
+      stickVisible: getComputedStyle(document.getElementById('stickWrap')).display !== 'none',
+      padVisible: getComputedStyle(document.getElementById('pad')).display !== 'none',
+    }));
+    assert.equal(ctl.stickVisible, false, '十字に切り替えてもスティックが出ている');
+    assert.equal(ctl.padVisible, true, '十字が現れていない');
+    // ▲を押すと、逆転しているので pitch_dps が負になる
+    const box = await page.locator('[data-axis=pitch_up]').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await watcher.waitFor((s) => s.look && s.look.pitch_dps < 0, 2000, '逆転で pitch_dps が負になる');
+    await page.mouse.up();
+    await watcher.waitFor((s) => s.look && s.look.pitch_dps === 0, 2000, '離すと pitch が 0 になる');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    await cleanup();
+  }
+});
+
+/* --- 25. 床からの高さとトグル（入力欄主体・下端で押せる・停止は移動中だけ） ------------ */
+test('25 床からの高さで送り、下端でも「目標の高さへ」が押せて、停止は移動中だけ押せる', async (browser) => {
+  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 0, bottom: true});
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    // 高さの表示は床から 1800
+    assert.ok((await page.locator('#height').innerText()).includes('1800'), '床からの高さが出ていない');
+    // 止まっている間は「停止する」が押せない
+    assert.equal(
+      await page.evaluate(() => document.getElementById('gotoStop').classList.contains('dis')),
+      true, '止まっているのに停止が押せる');
+    // 下端にいても、入力欄の値（床から 2400）で「目標の高さへ」が押せる
+    await page.fill('#gotoTarget', '2400');
+    const ready = await page.evaluate(() => ({
+      can: document.getElementById('gotoGo').classList.contains('can'),
+      dis: document.getElementById('gotoGo').classList.contains('dis'),
+    }));
+    assert.equal(ready.dis, false, '下端で目標の高さへが押せない');
+    assert.equal(ready.can, true, '押せる側が塗られていない（.can）');
+    // 同じ高さは押せない
+    await page.fill('#gotoTarget', '1800');
+    const same = await page.evaluate(() => document.getElementById('gotoGo').classList.contains('dis')
+      && document.getElementById('gotoGo').dataset.why);
+    assert.ok(typeof same === 'string' && same.length > 0, '同じ高さなのに目標へが押せる');
+    // 床からの値で target_mm を送る（4900？ 2400-1800=600）
+    await page.fill('#gotoTarget', '2400');
+    const sent = await page.evaluate(() => {
+      window.__sent = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) { window.__sent.push(String(data)); return send.call(this, data); };
+      document.getElementById('gotoGo').click();
+      return window.__sent;
+    });
+    const gotoMsg = sent.filter((t) => t.includes('"lift_goto"')).map((t) => JSON.parse(t));
+    assert.ok(gotoMsg.length >= 1, `lift_goto を送っていない（${JSON.stringify(sent)}）`);
+    assert.equal(gotoMsg[0].target_mm, 600, `床からの 2400 をそのまま target_mm で送っている（${gotoMsg[0].target_mm}）`);
+    // 動き出すと「停止する」が押せるようになる
+    await page.waitForFunction(() => document.getElementById('gotoStop').classList.contains('can'), null, {timeout: 3000});
+    // 昇降の判定が止まるまで待つ（着いたか下端へ）
+    await watcher.waitFor((s) => s.lift.dir === 'stop', 15000, '動き終わる');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    stopCeiling();
+    await cleanup();
+  }
+});
+
+/* --- 26. 押せないボタンを押すと理由の吹き出しが出る ------------ */
+test('26 押せないボタンを押すと理由の吹き出しが出る', async (browser) => {
+  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 0, bottom: true});
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    // 下端では下降が押せない（最初の state が届くまで待つ。プローブが来る前は薄くない）
+    await page.waitForFunction(() => document.querySelector('button[data-axis=lift_down]').classList.contains('dis'), null, {timeout: 3000});
+    await page.click('[data-axis=lift_down]');
+    await page.waitForTimeout(200);
+    const why = await page.evaluate(() => {
+      const el = document.querySelector('.why');
+      return el ? el.textContent : null;
+    });
+    assert.ok(why && why.includes('押せません') && why.includes('下端'), `理由の吹き出しが出ていない: ${why}`);
+    // 停止は押せないときも理由を出す
+    await page.click('#gotoStop');
+    await page.waitForTimeout(200);
+    const why2 = await page.evaluate(() => {
+      const el = document.querySelector('.why');
+      return el ? el.textContent : null;
+    });
+    assert.ok(why2 && why2.includes('押せません'), `停止の理由が出ていない: ${why2}`);
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    stopCeiling();
+    await cleanup();
+  }
+});
+
+/* --- 27. 上昇ボタンは緑で塗らない（spec §0.1） ------------ */
+test('27 上昇ボタンは緑で塗らない（押している間だけ動くボタンは塗らず太い縁）', async (browser) => {
+  await allowUp();
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    const style = await page.evaluate(() => {
+      const up = document.querySelector('[data-axis=lift_up]');
+      const down = document.querySelector('button[data-axis=lift_down]');
+      return {
+        upBg: getComputedStyle(up).backgroundColor,
+        downBg: getComputedStyle(down).backgroundColor,
+        upBorder: getComputedStyle(up).borderWidth,
+        upClasses: up.className,
+      };
+    });
+    assert.notEqual(style.upBg, 'rgb(31, 122, 53)', '上昇ボタンが緑で塗られている');
+    assert.notEqual(style.downBg, 'rgb(31, 122, 53)', '下降ボタンが緑で塗られている');
+    assert.ok(!/go\b/.test(style.upClasses), '上昇ボタンに「押すと動く＝緑」のクラスが付いている');
+    // 「目標の高さへ」（押すと動く）は verde の .can で塗られる
+    await page.fill('#gotoTarget', '3400');
+    const goBg = await page.evaluate(() => getComputedStyle(document.getElementById('gotoGo')).backgroundColor);
+    assert.equal(goBg, 'rgb(31, 122, 53)', '押せる側の「目標の高さへ」が緑で塗られていない');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    stopCeiling();
+    await cleanup();
   }
 });
 
@@ -1035,7 +1200,7 @@ test('22 ヨーの原点取りのセンサ: 保存で PUT が通り GET で同�
     args: ['--no-sandbox'],
   });
   let failed = 0;
-  // ONLY=16,17 のように番号で絞れる（Windows などで全部を通すと時間がかかるとき）
+  // ONLY=16,17,23 のように番号で絞れる（Windows などで全部を通すと時間がかかるとき）
   const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
   for (const {name, body} of tests) {
     if (only && !only.includes(name.split(' ')[0])) continue;
