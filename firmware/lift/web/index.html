@@ -7,88 +7,134 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!--
+  昇降部の画面（spec Spec-ui.md §0.1・§0.2。見た目は spec の mockup/index.html が正）。
+  配置と見た目は実装管理担当が作る（DetailedDesign-ui-th.md §0）。動きは app.js がつなぐ。
+  要素の id は DetailedDesign-ui-th.md §1.3。外部のものは読み込まない（th-rpi-ap 配下にインターネットが無い）。
+-->
+<div id="stage">
+<div id="app">
 
-<header>
-  <span class="title">hve 昇降部</span>
-  <span class="badge" id="bCeil"><span class="dot"></span><span>天井 —</span></span>
-  <span class="badge" id="bClients"><span>端末 —</span></span>
-  <span class="badge warn" id="bProv" style="display:none" title="仮値のまま動いているパラメータがあります"><span class="dot"></span><span>仮値</span></span>
-  <span class="badge warn" id="bTop" title="上端の閾値が未設定です（開発中）。上昇は人が見ながら短く行ってください"><span class="dot"></span><span>上端が未設定（開発中）</span></span>
-  <span class="badge ng" id="bWs" style="display:none" title="昇降部から状態が届きません。再接続を試みています"><span class="dot"></span><span>接続切れ</span></span>
-  <span class="spacer"></span>
-  <button class="hbtn" id="openSettings">設定</button>
-</header>
+  <header id="hdr">
+    <div class="row1">
+      <div id="logo"><img alt="" src="data:image/png;base64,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"></div>
+      <div class="proj"><small>MIRS2602-</small>高見舎プロジェクト</div>
+      <div id="screenName">昇降部</div>
+      <div class="spacer"></div>
+      <div id="devPill">偽物のモード</div>
+      <div id="statePill" data-tone=""></div>
+    </div>
+    <div class="row2">
+      <div id="faultBox"></div>
+    </div>
+    <!-- 下段の右（th-system の非常停止の場所）は空けておき、何も出さない（HD-1。Spec-ui.md §0.1） -->
+  </header>
 
-<main>
-  <section class="card">
-    <h2><span>昇降</span><span class="st" id="liftState">停止中</span></h2>
-    <div class="lift">
-      <div class="liftbtns">
-        <button class="hold" data-dir="up">▲ 上昇</button>
-        <button class="hold" data-dir="down">▼ 下降</button>
+  <div id="body">
+
+    <!-- ======== 操作の画面（走らせる型） ======== -->
+    <div class="screen show" id="scMain">
+      <div class="run">
+        <div class="lcol">
+          <div class="opbar">
+            <button class="tool" id="openSettings">設定</button>
+          </div>
+          <div class="main liftmain">
+            <div class="biggauge" id="liftFig"><div class="fill"></div><div class="lbl top">上端</div><div class="lbl bottom">下端</div></div>
+            <dl class="stat">
+              <dt>下端からの位置</dt><dd id="stPos">—</dd>
+              <dt>下端</dt><dd id="stBottom">—</dd>
+              <dt>上部モジュール</dt><dd id="stModule">—</dd>
+              <dt>測定機構</dt><dd id="stArm">—</dd>
+              <dt>天井</dt><dd id="stCeil">—</dd>
+            </dl>
+            <div class="band" id="band"></div>
+          </div>
+        </div>
+
+        <div class="rcol">
+          <div class="card readout">
+            <div class="big"><span class="cap">カメラの高さ（床から）</span><span id="height">—<small>mm</small></span></div>
+            <div class="subs">
+              <div class="sub speed" id="liftSpeed"></div>
+            </div>
+          </div>
+          <div class="goto">
+            <label>目標（床から mm）<input type="number" id="gotoTarget" min="0" step="1" inputmode="numeric" aria-label="目標の高さ（床から mm）"></label>
+            <div class="toggle"><button class="stopside" id="gotoStop">停止する</button><button class="goside" id="gotoGo">目標の高さへ</button></div>
+          </div>
+          <div class="ops one">
+            <section class="card">
+              <h2>昇降</h2>
+              <div class="lift">
+                <div class="liftbtns">
+                  <button class="hold" data-axis="lift_up">▲ 上昇</button>
+                  <button class="hold" data-axis="lift_down">▼ 下降</button>
+                </div>
+                <div class="gauge" id="gauge" title="高さ"><div class="fill"></div></div>
+              </div>
+              <div class="slider"><label for="sUp">上昇</label><input type="range" id="sUp"><output id="oUp"></output></div>
+              <div class="slider"><label for="sDown">下降</label><input type="range" id="sDown"><output id="oDown"></output></div>
+              <button class="btn go" id="gotoBottom">下端へ</button>
+            </section>
+          </div>
+        </div>
       </div>
-      <div class="gauge" title="高さ">
-        <div class="fill" id="gFill"></div>
+    </div>
+
+    <!-- ======== 設定の画面（見る・変える型） ======== -->
+    <div class="screen" id="scSet">
+      <div class="opbar"><button class="tool back" id="setBack">戻る</button></div>
+      <div class="lookchange">
+        <div class="seclist" id="secList">
+          <button data-sec="speed" class="on">速度</button>
+          <button data-sec="height">高さ</button>
+          <button data-sec="conn">端末と接続</button>
+        </div>
+        <div class="secbody">
+          <div class="err" id="stErr"></div>
+
+          <div class="pane show" data-pane="speed">
+            <p class="note">スライダーは画面を開くたびに<b>初期値</b>から。出力の上限 ＝ モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）。</p>
+            <table>
+              <thead><tr><th>速度</th><th>下限</th><th>上限</th><th>初期値</th><th>単位</th></tr></thead>
+              <tbody id="stBody"></tbody>
+            </table>
+            <div class="foot"><span class="when">次に画面を開いたときから</span><button class="save" id="saveSpeed">保存</button></div>
+          </div>
+
+          <div class="pane" data-pane="height">
+            <table><tbody><tr><td>下端でのカメラの高さ（床から）</td><td class="w200"><input type="number" inputmode="numeric" id="stBase" min="0" max="5000" step="1"></td><td class="w60">mm</td></tr></tbody></table>
+            <p class="note" id="stBaseNote"></p>
+            <div class="foot"><span class="when">すぐ</span><button class="save" id="saveBase">保存</button></div>
+          </div>
+
+          <div class="pane" data-pane="conn">
+            <!-- 前のヘッダのバッジ（端末・仮値）と状態の「持ち主」はここへ移した -->
+            <dl class="kv">
+              <dt>この画面を開いている端末</dt><dd id="cnClients">—</dd>
+              <dt>いま昇降を操作している画面</dt><dd id="cnOwner">—</dd>
+              <dt>仮値のまま動いているもの</dt><dd id="stProv">—</dd>
+            </dl>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="sub">速度</div>
-    <div class="slider"><label for="sUp">上昇</label><input type="range" id="sUp"><output id="oUp"></output></div>
-    <div class="slider"><label for="sDown">下降</label><input type="range" id="sDown"><output id="oDown"></output></div>
-    <div class="gotrow">
-      <label for="gHeight">目標の高さ</label>
-      <input type="number" id="gHeight" step="1" min="0" inputmode="numeric" placeholder="mm">
-      <button class="gotoBtn" id="btnTarget">目標の高さへ</button>
-      <button class="gotoBtn" id="btnBottom">下端へ</button>
-      <button class="gotoBtn" id="btnStop" style="display:none">停止</button>
-    </div>
-    <div class="stopbar" id="gotoBar"></div>
-  </section>
-
-  <section class="card">
-    <h2><span>状態</span></h2>
-    <dl class="stat">
-      <div><dt>高さ</dt><dd id="stHeight">—</dd></div>
-      <div><dt>下端</dt><dd id="stBottom">—</dd></div>
-      <div><dt>持ち主</dt><dd id="stOwner">—</dd></div>
-      <div class="wrap"><dt>上部モジュール</dt><dd id="stModule">—</dd></div>
-      <div><dt>測定機構</dt><dd id="stArm">—</dd></div>
-      <div><dt>止めた理由</dt><dd id="stReason">—</dd></div>
-    </dl>
-    <div class="stopbar" id="buttonNote"></div>
-    <div class="stopbar" id="armNote"></div>
-    <div class="stopbar" id="stopbar"></div>
-  </section>
-</main>
-
-<!-- 設定画面（同じページの中に出る別画面。上昇・下降の速度だけ） -->
-<div class="overlay" id="settings">
-  <div class="sheet" role="dialog" aria-labelledby="stTitle">
-    <h1 id="stTitle">設定</h1>
-    <p class="note">昇降部に保存され、どの端末から開いても同じ設定になります。誰でも変更できます。
-      スライダーの位置は保存されず、画面を開くたびに<b>初期値</b>から始まります。</p>
-    <table>
-      <thead><tr><th>速度</th><th>下限</th><th>上限</th><th>初期値</th><th>単位</th></tr></thead>
-      <tbody id="stBody"></tbody>
-    </table>
-    <p class="note">モータへの出力の上限 [%] は、モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）。電源・モータを替えたら合わせる。</p>
-    <div class="err" id="stErr"></div>
-    <div class="row-actions">
-      <button class="hbtn" id="stCancel">閉じる（保存しない）</button>
-      <button class="hbtn primary" id="stSave">保存</button>
-    </div>
-    <div class="prov" id="stProv"></div>
   </div>
-</div>
-<!-- 測定機構の確認ダイアログ（state.arm.confirm が番号のときだけ出る。spec Spec-ui §0.2） -->
-<div class="overlay" id="armConfirm">
-  <div class="sheet" role="alertdialog" aria-labelledby="acTitle">
-    <h1 id="acTitle">測定機構の確認</h1>
-    <p class="aclead" id="acLead">測定機構と通信できないため、昇降機を止めています。通信が戻れば、この表示は消えます。</p>
-    <p class="acq">測定機構を取り外した、または腕の安全を確かめましたか？</p>
-    <div class="row-actions"><button class="hbtn primary" id="acOk">確認した（昇降機を動かせるようにする）</button></div>
+
+  <!-- 測定機構の確認（state.arm.confirm が番号のときだけ。ヘッダの下だけを覆い、ヘッダは常に上。spec Spec-ui §0.2） -->
+  <div class="win" id="armConfirm">
+    <div class="box" role="alertdialog" aria-labelledby="acTitle">
+      <h1 id="acTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>測定機構と通信できない</h1>
+      <p id="acLead">昇降機を止めています。通信が戻れば、この表示は消えます。</p>
+      <p><b>測定機構を取り外した、または腕の安全を確かめましたか？</b></p>
+      <div class="act"><button class="save" id="acOk">確かめた</button></div>
+    </div>
   </div>
+
+  <div class="toast" id="toast">保存しました</div>
 </div>
-<div class="toast" id="toast">保存しました</div>
+</div>
 
 <script src="app.js"></script>
 </body>

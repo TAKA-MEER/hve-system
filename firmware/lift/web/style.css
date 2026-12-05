@@ -1,133 +1,212 @@
 /* ============================================================
-   hve 昇降部の画面
-   docs/plan/spec/Spec-ui.md §0.2 に対応する画面。見た目は
-   camera/web/style.css と同じ組み方にする。ビルド無し・外部の
-   読み込み無しの素の CSS。
-
-   【スクロール禁止】どの画面サイズでもページともスクロールさせない
-   （Spec-ui.md §0.1）。画面全体を表示領域の高さに固定し、中の部品を
-   伸び縮みさせて収める。対応する最小の大きさは 360×640（縦）／
-   640×360（横）。
+   hve 昇降部の画面（firmware/lift/web。ESP32 に gzip で埋め込む）。spec Spec-ui.md §0.1・§0.2。
+   見た目と配置は spec の mockup/index.html が正で、その <style> からモックアップ専用（#mockbar）と
+   カメラモジュールの画面だけの部品（映像・スティック・十字）を除いて移した（DetailedDesign-ui-th.md §1.1）。
+   th-system の WebUI（th-system docs/plan/spec/Spec-webui.md 2026-11-27 版）とヘッダ・色・大きさ・画面の型を合わせる。
+   外部リソースを一切読み込まない。
    ============================================================ */
 :root{
-  --bg:#0f1117; --panel:#1a1d24; --inset:#12141b;
-  --ctrl:#252830; --ctrl-hi:#343849; --ctrl-on:#2c4a74;
-  --bd:#2a2d35; --bd-hi:#3a3f4c;
-  --tx:#e6e8ec; --mut:#8b93a1;
-  --brand:#3f8ae0;
-  --ok:#4caf50; --warn:#ffb74d; --warn-tx:#ffcc80; --ng:#ef5350; --ng-tx:#ff9b98;
-  --r:8px; --gap:8px;
+  --bg:#f4f6f9; --panel:#ffffff; --inset:#eef1f5;
+  --ctrl:#e6eaf0; --ctrl-hi:#d5dbe4; --ctrl-on:#5b6675;
+  --bd:#d7dde5; --bd-hi:#b9c2ce;
+  --tx:#161b22; --mut:#4f5866; --dim:#8d95a1;
+  --brand:#1f4f96; --brand-dk:#163d75;
+  --hdr-row2:#d1d7e0; --hdr-row2-bd:#b9c2ce;
+  --ok:#1f7a35; --ok-lt:#5cc477;
+  --stop:#161b22;
+  --jis-y:#ffd100; --warn-tx:#5c4700;
+  --estop:#b71c1c; --estop-bg:#ffd100;
+  --sel-bg:#5b6675; --sel-tx:#ffffff;
+  --r:8px;
 }
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden}
-body{height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--tx);
-  font:14px/1.4 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
-  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-button{font:inherit;color:inherit}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#000;color:var(--tx);font-size:16px;overflow:hidden;
+  font-family:system-ui,-apple-system,'Segoe UI','Hiragino Sans','Noto Sans JP',sans-serif;
+  -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;touch-action:manipulation}
+input{font:inherit}
 
-/* ---------- ヘッダ ---------- */
-header{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);border-bottom:1px solid var(--bd)}
-.title{font-weight:700;margin-right:4px;white-space:nowrap}
-.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:var(--inset);border:1px solid var(--bd);font-size:12px;white-space:nowrap}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
-.badge.warn{border-color:var(--warn);color:var(--warn-tx)} .badge.warn .dot{background:var(--warn)}
-.badge.ng{border-color:var(--ng);color:var(--ng-tx)} .badge.ng .dot{background:var(--ng)}
+
+/* ---------- 固定論理キャンバス（th-system と同じ: 横長 1280×720・縦長 960×1280 を等倍で拡大） ---------- */
+#stage{position:fixed;inset:0;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+#app{position:relative;flex:0 0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--tx);
+  width:1280px;height:720px;transform-origin:center center}
+#app.portrait{width:960px;height:1280px}
+
+/* ================= ヘッダ（th-system と同じ px。上段 48・下段 86 の計 134） ================= */
+#hdr{flex:0 0 auto;z-index:100;position:relative;height:134px;display:flex;flex-direction:column;
+  background:var(--hdr-row2);color:#fff;border-bottom:2px solid var(--brand-dk)}
+#hdr .row1{height:48px;flex:none;display:flex;align-items:center;padding:0 14px;min-width:0;background:var(--brand)}
+#app.dev #hdr .row1{background:#7a5312}
+#logo{height:30px;flex:none;margin-right:8px;background:#fff;border-radius:6px;padding:3px 6px}
+#logo img{height:100%;display:block}
+.proj{flex:none;font-size:14px;font-weight:700;line-height:1.2}
+.proj small{display:block;font-size:13px;font-weight:400;color:#cfdcf0}
+#screenName{flex:0 1 auto;min-width:0;margin-left:16px;font-size:26px;font-weight:800;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .spacer{flex:1}
-.hbtn{padding:6px 12px;border-radius:var(--r);border:1px solid var(--bd-hi);background:var(--ctrl);cursor:pointer;white-space:nowrap}
-.hbtn:hover{background:var(--ctrl-hi)}
+#devPill{flex:none;display:none;margin-left:8px;font-size:15px;font-weight:700;padding:3px 10px;border-radius:999px;background:#fff;border:1px solid #111;color:#111}
+#app.dev #devPill{display:inline-block}
+#statePill{flex:none;margin-left:8px;font-size:18px;font-weight:800;padding:3px 12px;border-radius:4px;background:#fff;color:var(--tx);white-space:nowrap}
+#statePill[data-tone="go"]{background:var(--ok);color:#fff;box-shadow:inset 0 0 0 2px #fff}
+#statePill[data-tone="warn"]{background:var(--jis-y);color:var(--tx)}
+#statePill:empty{display:none}
+/* 下段: 異常のときだけ出す（正常は空）。右は非常停止の場所を空けておく（ユーザー決定 2026-12-03） */
+#hdr .row2{flex:1;display:flex;align-items:stretch;min-height:0;border-bottom:1px solid var(--hdr-row2-bd);padding-right:var(--estop-plate-w)}
+#app{--estop-w:max(330px,26%)}
+#app.portrait{--estop-w:47%}
+#hdr{--estop-plate-w:calc(var(--estop-w) + 12px)}
+#faultBox{flex:1 1 auto;display:flex;align-items:stretch;min-width:0;color:var(--tx)}
+.al{display:flex;align-items:center;gap:10px;padding:0 16px;font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.al svg{width:24px;height:24px;flex:none}
+.al.ab{background:var(--jis-y);color:#161b22}
+.al.em{background:#b71c1c;color:#fff}
+.al.past{font-size:16px;font-weight:600;color:var(--mut)}
+.al.blink{flex:none}
+@media (prefers-reduced-motion:no-preference){.al.blink{animation:abBlink 1s steps(1,end) infinite}}
+@keyframes abBlink{50%{opacity:.15}}
+/* 非常停止の場所は空けておき、何も描かない（Spec-ui.md §0.1。下段の右を空けるだけ） */
 
-/* ---------- 本体: 2 枚を横（縦長・背低では横2列のまま収める） ---------- */
-main{flex:1;min-height:0;display:grid;gap:var(--gap);padding:var(--gap);
-  grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-@media (orientation:portrait){
-  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
-}
-@media (orientation:landscape) and (max-height:560px){
-  main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-}
-.card{min-height:0;min-width:0;display:flex;flex-direction:column;gap:6px;background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:8px;overflow:hidden;container-type:inline-size}
-.card h2{flex:none;margin:0;font-size:13px;color:var(--mut);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px;white-space:nowrap}
-.card h2 .st{color:var(--tx);overflow:hidden;text-overflow:ellipsis}
+/* ================= 本文 ================= */
+#body{flex:1 1 auto;min-height:0;position:relative;display:flex;flex-direction:column;padding:10px 12px 12px;gap:10px}
+/* 自律で動いている間（目標の高さへ・下端へ）、本文の縁を緑の枠で囲んで点滅（th-system §3.3.5） */
+#body::after{content:'';position:absolute;inset:0;border:6px solid var(--ok);pointer-events:none;display:none;z-index:5}
+#app.auto #body::after{display:block}
+@media (prefers-reduced-motion:no-preference){#app.auto #body::after{animation:abBlink 1s steps(1,end) infinite}}
+.screen{display:none;flex:1;min-height:0;flex-direction:column;gap:10px}
+.screen.show{display:flex}
 
-.hold{display:flex;align-items:center;justify-content:center;gap:6px;min-height:0;border-radius:var(--r);border:1px solid var(--bd-hi);
-  background:var(--ctrl);font-size:clamp(14px,2.4vh,20px);font-weight:700;cursor:pointer;touch-action:none;padding:0}
-.hold:active,.hold.on{background:var(--ctrl-on);border-color:var(--brand)}
+/* 左上の操作バー（th-system の型と同じ場所） */
+.opbar{flex:none;display:flex;gap:10px;align-items:center}
+.tool{min-height:56px;padding:0 20px;border-radius:var(--r);border:2px solid var(--bd-hi);background:var(--panel);font-size:18px;font-weight:700}
+.tool:active{background:var(--sel-bg);color:var(--sel-tx)}
+.tool.back{border-radius:999px 8px 8px 999px;padding-left:24px}   /* 「戻る」は片側だけ丸（th-system §3.3.7） */
+.tool.on{background:var(--sel-bg);color:var(--sel-tx);border-color:var(--sel-bg)}
 
-/* 昇降: ボタン 2 つ＋高さのゲージが残りの高さを分け合う */
-.lift{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:8px}
-.liftbtns{min-height:0;display:grid;grid-template-rows:1fr 1fr;gap:6px}
-.gauge{position:relative;border-radius:6px;background:var(--inset);border:1px solid var(--bd);min-height:0}
-.gauge .fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(var(--brand),#1c3d66);border-radius:0 0 5px 5px}
+/* 走らせる型: 主表示を左、右列を右 */
+.run{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 500px;gap:12px}
+#app.portrait .run{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,500px) auto}
+.lcol{min-height:0;min-width:0;display:flex;flex-direction:column;gap:10px}
+.lcol .main{flex:1}
+.main{position:relative;min-height:0;min-width:0;border-radius:var(--r);overflow:hidden;border:1px solid var(--bd-hi)}
+.rcol{min-height:0;display:flex;flex-direction:column;gap:10px}
 
-/* 状態の表 */
-.stat{flex:1;min-height:0;margin:0;display:flex;flex-direction:column;gap:4px;overflow:hidden}
-.stat div{display:flex;gap:8px;font-size:13px;white-space:nowrap}
-@media (max-height:400px){ .stat{gap:1px} }
-.stat dt{flex:none;color:var(--mut);min-width:5.5em}
-.stat dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
-/* 上部モジュールの一覧は長くなるので折り返す（1 台ごとに行を替える） */
-.stat .wrap{white-space:normal;align-items:flex-start}
-.stat .wrap dd{overflow-wrap:anywhere;padding-right:4px}
-.stopbar{flex:none;padding:4px 10px;font-weight:700;background:rgba(0,0,0,.4);border-top:3px solid var(--warn);color:var(--warn-tx);display:none;font-size:13px;border-radius:0 0 6px 6px}
-.stopbar.ng{border-color:var(--ng);color:var(--ng-tx)}
-.stopbar.show{display:block}
+/* 止めた理由の帯（th-system W-3 の帯。主表示の下端。注意の黄） */
+.band{position:absolute;left:0;right:0;bottom:0;display:none;align-items:center;gap:10px;padding:10px 16px;background:var(--jis-y);color:#161b22;font-size:18px;font-weight:800;z-index:2}
+.band svg{width:24px;height:24px;flex:none}
+.band.show{display:flex}
+.band.ok{background:#fff;border-top:4px solid var(--ok)}
 
-/* スライダー: 幅が狭いカードでは「ラベル 値」／「つまみ」の 2 行 */
-.sub{flex:none;font-size:11px;color:var(--mut);margin-bottom:-4px}
-.slider{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"l r o";align-items:center;gap:0 8px;font-size:12px}
-.slider label{grid-area:l;color:var(--mut);white-space:nowrap}
-.slider output{grid-area:o;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.slider input{grid-area:r}
-@container (max-width:300px){
-  .slider{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"l o" "r r"}
-}
-input[type=range]{width:100%;margin:0;accent-color:var(--brand);height:26px}
+/* 右列の部品 */
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:10px 12px;min-width:0}
+.readout{flex:none;display:flex;align-items:baseline;gap:18px;font-variant-numeric:tabular-nums}
+.readout .big{font-size:30px;font-weight:800}
+.readout .big .cap{display:block;font-size:15px;font-weight:600;color:var(--mut)}
+.readout .big small{font-size:16px;font-weight:600;color:var(--mut);margin-left:4px}
+.readout .sub{font-size:16px;color:var(--mut)}
+.readout .sub b{color:var(--tx)}
+.readout .sub.warn b{background:var(--jis-y);padding:0 6px;border-radius:3px}
+/* 停止│目標の高さへ のトグル（th-system §3.3.2。高さ 68。押せる側だけ塗る） */
+.goto{flex:none;display:flex;gap:10px;align-items:stretch}
+.goto label{display:flex;flex-direction:column;justify-content:center;font-size:15px;color:var(--mut);gap:2px}
+.goto input{width:130px;height:56px;padding:0 10px;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:22px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.toggle{flex:1;display:flex;height:68px;border-radius:999px;border:2px solid var(--bd-hi);overflow:hidden;background:#fff}
+.toggle button{flex:1;font-size:19px;font-weight:800;color:var(--tx)}
+.toggle button + button{border-left:2px solid var(--bd-hi)}
+.toggle .stopside.can{background:var(--stop);color:#fff}
+.toggle .goside.can{background:var(--ok);color:#fff}
+@media (prefers-reduced-motion:no-preference){.toggle .goside.can.next{animation:prompt 2.4s ease-in-out infinite}}
+@keyframes prompt{50%{filter:brightness(1.25)}}
+.toggle button:not(.can){color:#6b7380}
+/* 操作の 2 列（昇降｜カメラの向き） */
+.ops{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ops .card{display:flex;flex-direction:column;gap:8px;min-height:0}
+.ops h2{font-size:16px;font-weight:700;color:var(--mut);display:flex;justify-content:space-between;align-items:center}
+.lift{flex:1;min-height:0;display:grid;grid-template-columns:1fr 34px;gap:8px}
+.liftbtns{display:grid;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+/* 押している間だけ動くボタン（ホールド）: 塗らず太い縁。押している間は反転 */
+.hold{min-height:56px;border-radius:var(--r);border:3px solid #5b6675;background:#fff;font-size:20px;font-weight:800;touch-action:none;
+  display:flex;align-items:center;justify-content:center}
+.hold.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
+.gauge{position:relative;border-radius:6px;background:var(--inset);border:1px solid var(--bd-hi)}
+.gauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 5px 5px}
+.gauge .ceil{position:absolute;left:-4px;right:-4px;height:0;border-top:3px dashed #161b22}
+.slider{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:15px}
+.slider label{color:var(--mut)}
+.slider output{font-variant-numeric:tabular-nums;min-width:6.5em;text-align:right}
+input[type=range]{width:100%;height:32px;accent-color:#5b6675}
+/* 道具のボタン（角）。押せないときは塗りを外し枠と語を残す（th-system §3.3.3） */
+.btn{min-height:56px;padding:0 14px;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:17px;font-weight:700}
+.btn.go{border-radius:999px;background:var(--ok);color:#fff;border-color:var(--ok)}  /* 押すと動く＝緑・丸（出発するボタン） */
+.btn.dis,.hold.dis,.toggle button.dis{background:#fff !important;color:#6b7380 !important;border-color:var(--bd-hi) !important;animation:none !important}
+/* 押せない理由の吹き出し（ボタンのすぐ上。三角つき） */
+.why{position:absolute;z-index:50;background:#fff;border:3px solid var(--jis-y);border-radius:8px;padding:8px 12px;font-size:16px;font-weight:700;
+  box-shadow:0 4px 12px #0003;max-width:420px;pointer-events:none}
+.why::after{content:'';position:absolute;left:24px;bottom:-12px;border:10px solid transparent;border-top-color:var(--jis-y);border-bottom:0}
 
-/* 目標の高さへ・下端へ・停止（Spec-ui §1.7）。ボタンは 32×32 以上（§0.1） */
-.gotrow{flex:none;display:flex;align-items:center;gap:6px}
-.gotrow label{flex:none;color:var(--mut);font-size:12px;white-space:nowrap}
-.gotrow input{flex:1 1 auto;min-width:0;padding:4px 6px;border-radius:6px;border:1px solid var(--bd-hi);
-  background:var(--inset);color:var(--tx);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;min-height:32px}
-.gotoBtn{flex:none;min-height:32px;padding:4px 10px;border-radius:var(--r);border:1px solid var(--bd-hi);
-  background:var(--ctrl);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
-.gotoBtn:hover{background:var(--ctrl-hi)}
-.gotoBtn:disabled{opacity:.45;cursor:not-allowed}
-@media (max-width:480px){ .gotrow label{display:none} }
+/* 昇降部の画面の主表示: 高さの図と機器の状態 */
+.liftmain{background:var(--panel);display:grid;grid-template-columns:200px 1fr;gap:20px;padding:20px}
+.biggauge{position:relative;border-radius:8px;background:var(--inset);border:2px solid var(--bd-hi)}
+.biggauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 6px 6px}
+.biggauge .lbl{position:absolute;left:0;right:0;text-align:center;font-size:15px;color:var(--mut)}
+.stat{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;align-content:start;font-size:18px}
+.stat dt{color:var(--mut)}
+.stat dd{font-weight:700;font-variant-numeric:tabular-nums}
+.mark{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;font-size:16px;font-weight:900;margin-right:8px;vertical-align:-3px}
+.mark.ok{background:var(--ok);color:#fff}
+.mark.ng{background:var(--jis-y);color:#161b22;border-radius:4px}
+.mark.na{background:#d5dbe4;color:#4f5866}
 
-/* ---------- 設定画面 ---------- */
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:8px;z-index:10}
-.overlay.show{display:flex}
-.sheet{background:var(--panel);border:1px solid var(--bd-hi);border-radius:12px;max-width:560px;width:100%;max-height:100%;padding:12px 14px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.sheet h1{font-size:17px;margin:0}
-.note{color:var(--mut);font-size:12px;margin:0}
-table{width:100%;border-collapse:collapse;table-layout:fixed}
-th,td{padding:4px;text-align:left;border-bottom:1px solid var(--bd);font-size:13px}
-th{color:var(--mut);font-weight:600;font-size:12px}
-th:first-child,td:first-child{width:4.2em;white-space:nowrap} th:last-child,td:last-child{width:3.8em}
-/* モータへの出力の上限の行名は長いので折り返す（横にはみ出させない。Spec-ui §0.1） */
-td.wrapcell{white-space:normal}
-td input{width:100%;padding:6px;border-radius:6px;border:1px solid var(--bd-hi);background:var(--inset);color:var(--tx);font:inherit;font-variant-numeric:tabular-nums}
-td input.bad{border-color:var(--ng)}
-/* 単体の操作でも天井で止めるのチェック行（横いっぱいの 1 セル。説明は背の低い画面で省く） */
-td input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:middle}
-.cdesc{color:var(--mut);font-size:12px;margin-left:4px}
-.err{color:var(--ng-tx);font-size:12px;min-height:1.4em}
-.row-actions{display:flex;gap:8px;justify-content:flex-end}
-.primary{background:var(--brand);border-color:var(--brand);color:#fff}
-.primary:disabled{opacity:.4;cursor:not-allowed}
-.prov{padding:6px 10px;border-radius:var(--r);border:1px solid var(--warn);color:var(--warn-tx);font-size:12px}
-/* 背の低い画面では説明を省いて詰める（設定画面がはみ出さないよう） */
-@media (max-height:480px){
-  .sheet{padding:8px 12px;gap:4px} .note{display:none} td input{padding:3px 6px} th,td{padding:2px 4px} .cdesc{display:none} .cdesc-row{display:none}
-  .prov{font-size:11px;padding:4px 8px} .err{min-height:0}
-}
-/* さらに低い画面（高さ 400px 以下）では、設定の行が増えたぶん仮値の帯も省く（Spec-ui §2.3 の表） */
-@media (max-height:400px){ .prov{display:none !important} }
-/* 測定機構の確認ダイアログ（設定画面の上に出す。背の低い画面では説明を省く） */
-#armConfirm{z-index:15}
-.aclead{color:var(--mut);font-size:12px;margin:0}
-.acq{margin:0;font-weight:700;font-size:14px}
-#acOk{white-space:normal}
-@media (max-height:400px){ #acLead{display:none} }
-.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ok);color:#06230a;padding:6px 14px;border-radius:999px;font-weight:700;display:none;z-index:20}
-.toast.show{display:block}
+/* 見る・変える型（設定）: 左＝区分、右＝中身、下端の右に「保存」 */
+.lookchange{flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:12px}
+#app.portrait .lookchange{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+.seclist{display:flex;flex-direction:column;gap:8px}
+#app.portrait .seclist{flex-direction:row;flex-wrap:wrap}
+.seclist button{min-height:56px;padding:0 16px;text-align:left;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:17px;font-weight:700}
+.seclist button.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
+.secbody{display:flex;flex-direction:column;gap:12px;min-height:0;background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:16px}
+.secbody .pane{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
+.secbody .pane.show{display:flex}
+.secbody table{border-collapse:collapse;width:100%}
+.secbody th,.secbody td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--bd);font-size:16px}
+.secbody th{color:var(--mut);font-weight:600;font-size:15px}
+.secbody td input{width:100%;height:56px;padding:0 8px;border-radius:6px;border:2px solid var(--bd-hi);font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
+.secbody .foot{margin-top:auto;display:flex;justify-content:flex-end;gap:10px;align-items:center}
+.secbody .when{font-size:15px;color:var(--mut)}
+.save{min-height:56px;padding:0 28px;border-radius:var(--r);border:3px solid #161b22;background:#fff;font-size:18px;font-weight:800}  /* 押しても動かない進む操作: 塗らず太い縁 */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:17px}
+.kv dt{color:var(--mut)}
+.kv dd{font-weight:700}
+.chk{display:flex;align-items:center;gap:10px;font-size:17px;min-height:56px}
+.chk input{width:28px;height:28px;accent-color:#5b6675}
+
+/* 窓（ヘッダの下だけを覆う。ヘッダは常に上） */
+.win{position:absolute;left:0;right:0;top:134px;bottom:0;background:rgba(20,24,30,.55);display:none;align-items:center;justify-content:center;z-index:60}
+.win.show{display:flex}
+.win .box{width:640px;max-width:92%;background:#fff;border-radius:12px;border-top:10px solid var(--jis-y);padding:22px 26px;display:flex;flex-direction:column;gap:14px}
+.win h1{font-size:24px;display:flex;align-items:center;gap:10px}
+.win h1 svg{width:30px;height:30px}
+.win p{font-size:18px}
+.win .act{display:flex;justify-content:flex-end}
+
+
+/* ================= 実装だけの部品 ================= */
+.biggauge .lbl.top{top:6px}
+.biggauge .lbl.bottom{bottom:6px}
+.ops.one{grid-template-columns:1fr}
+.readout .subs{display:flex;flex-direction:column;gap:2px;min-width:0}
+.readout .sub.speed{font-size:15px}
+.readout .sub.speed:empty{display:none}
+/* 設定の画面 */
+.note{font-size:15px;color:var(--mut);line-height:1.5}
+.err{font-size:16px;font-weight:700;color:var(--warn-tx)}
+.err:empty{display:none}
+.err:not(:empty){background:#fff7cc;border-left:6px solid var(--jis-y);padding:8px 12px;border-radius:4px}
+.secbody td.w200{width:200px}
+.secbody td.w60{width:60px}
+.secbody .pane[data-pane=speed] td{padding-top:3px;padding-bottom:3px}
+.secbody td.wrapcell{white-space:normal}
+.save.dis,.save:disabled{border-color:var(--bd-hi);color:#6b7380;cursor:default}
+.toast{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:80;padding:12px 24px;border-radius:999px;
+  background:#161b22;color:#fff;font-size:17px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
