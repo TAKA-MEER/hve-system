@@ -91,6 +91,10 @@ yaw_home_max_travel_deg = 420     # 仮（1 周より少し多く。spec）
 yaw_home_resume_ms = 1000         # 仮（操作・省電力・途切れが終わってから探し直すまで）
 # ヨーの白線のしきい値（L 行）を UNO へ送る周期（ms。DetailedDesign-yaw-home.md §8）
 yaw_line_send_period_ms = 1000     # 仮（L を送る周期。保存の直後・B の直後も送る）
+# 視点リセット（DetailedDesign-ui-th.md §3。画面の WS の `view_reset` で始める）
+view_reset_yaw_dps = 30             # 仮（視点リセットでヨーを回す速さ [deg/s]）
+view_reset_margin_deg = 3           # 仮（白線を抜けてから余分に進む角度）
+view_reset_pass_max_deg = 40        # 仮（0° を越えても白線が無いと諦めるまで。`yaw_home_width_max_deg` ÷ 2 ＋ 10）
 # ss-system の口（DetailedDesign-protocol-ss.md §5.1）
 # aim が途切れて（これだけ届かなくて）CMD_TIMEOUT にするまでの時間
 aim_cmd_timeout_ms = 600         # 仮
@@ -142,4 +146,7 @@ provisional = [
   "yaw_home_max_travel_deg",
   "yaw_home_resume_ms",
   "yaw_line_send_period_ms",
+  "view_reset_yaw_dps",
+  "view_reset_margin_deg",
+  "view_reset_pass_max_deg",
 ]

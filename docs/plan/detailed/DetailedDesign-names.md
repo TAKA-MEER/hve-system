@@ -31,6 +31,7 @@
 | `camera/hve_camera/hw/uno_hw.py` | 実物の Arduino との UART（`pyserial`）。**旧版の `hw/rpi_hw.py` を置き換える**（`rpi_hw.py` と `test_rpi_hw.py` は消す。v1 の中身は git の履歴に残る） |
 | `camera/hve_camera/hw/fake_lift.py` | 偽の昇降部（v2 の取り決めを話す。プロセス内） |
 | `camera/hve_camera/lift_resolve.py` | 昇降部の名前を引く（`lift_host` が空なら `avahi-resolve-host-name -4` で `hve-lift.local`） |
+| **`camera/hve_camera/view_reset.py`** | 視点リセットの状態機械（`ViewReset`。[-ui-th.md](DetailedDesign-ui-th.md) §3。時刻・入力を引数で受ける純粋な形） |
 | `camera/requirements.txt` ／ `requirements-dev.txt` | UnitV2 の OS に入っている版（`aiohttp==3.6.2`・`pyserial==3.4`・numpy 1.16.4・OpenCV 3.4 系）に揃えて固定 ／ ホストの試験用（`pytest-aiohttp` も aiohttp 3.6 で動く版）。**UnitV2 へは入れない**（OS のものを使う） |
 | `tools/requirements-dev.txt` | ホストの `.venv`（Python 3.10）で `tools/tests` を回すための依存。`camera/requirements-dev.txt` が 3.8 の版になるので、旧版の中身をここへ移す（`WP-BASE-02`） |
 | `camera/vendor/` | UnitV2 へ持ち込む純 Python の依存（wheel を展開したもの。いまは `tomli` だけ）。アプリは `PYTHONPATH` に足して読む |
@@ -359,6 +360,9 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`pitch_backlash_settle_ms`** | 300 | **仮**（行き過ぎ点・戻りに着くまでの待ちの固定分） |
 | **`pitch_servo_dps`** | 200 | **仮**（待ち時間の見積もりに使うサーボの速さ） |
 | **`module_ws_max_conn`** | 4 | **仮**（カメラモジュールの `/ws/module` の上限。超えた新しい接続は閉じる） |
+| **`view_reset_yaw_dps`** | 30 | **仮**（視点リセットでヨーを回す速さ [deg/s]。[-ui-th.md](DetailedDesign-ui-th.md) §3） |
+| **`view_reset_margin_deg`** | 3 | **仮**（白線を抜けてから余分に進む角度） |
+| **`view_reset_pass_max_deg`** | 40 | **仮**（0° を越えても白線が無いと諦めるまで。`yaw_home_width_max_deg` ÷ 2 ＋ 10） |
 | `snapshot_min_interval_ms` | 200 | spec [Spec-ui.md](../spec/Spec-ui.md) §1.5.1（ss の静止画は 1 秒 5 枚まで。早すぎれば `429`） |
 
 ### 5.3.1 カメラモジュールの画面（`camera/web/app.js`）
@@ -392,6 +396,17 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 ### 5.5 ヨーの原点取り（2026-12-01）
 
 **[-yaw-home.md](DetailedDesign-yaw-home.md) §6 の表が正本**（UNO の `YAW_LINE_*`・`YawLine`・`format_w_line`、`params.toml` の `yaw_home_*`、`state` の `yaw_home`・`yaw_home_shift_deg`・`yaw_line`・`yaw_line_raw`、画面の WS の `yaw_rehome`、`hw.yaw_line()`・`hw.take_yaw_line_edges()`、偽物の `FAKE_YAW_LINE_*`）。画面の WS の `yaw_zero` は廃止（`POST /api/fake` の `yaw_zero` は残る）。
+
+### 5.6 画面を th-system に合わせる（2026-12-05。[-ui-th.md](DetailedDesign-ui-th.md) §7）
+
+| 名前 | 置き場 | 値 | 出どころ |
+| --- | --- | --- | --- |
+| `look` / `release_look` | 画面の WS | — | [-ui-th.md](DetailedDesign-ui-th.md) §2 |
+| `state.look` | 画面の `state` | `{"yaw_dps","pitch_dps"}`（効いている値。途切れていれば 0） | 同 |
+| `view_reset` | 画面の WS | — | 同 §3 |
+| `state.view_reset` | 画面の `state` | `{"status","rehomed"}` か `null` | 同 |
+| `ViewReset` | `camera/hve_camera/view_reset.py` | — | 同 |
+| `camera_base_mm` / `CAMERA_BASE_MM_DEFAULT` / `_MIN` / `_MAX` | 昇降部の設定・`firmware/lift` | 1800 / 0 / 5000 | spec §2（1800 はユーザー。範囲は提案） |
 
 ## 6. 廃止した名前（使い直さない）
 

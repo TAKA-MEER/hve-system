@@ -73,6 +73,10 @@ PARAMS: dict[str, Any] = {
     "yaw_home_width_max_deg": 60,
     "yaw_home_max_travel_deg": 420,
     "yaw_home_resume_ms": 1000,
+    "yaw_line_send_period_ms": 1000,
+    "view_reset_yaw_dps": 30,
+    "view_reset_margin_deg": 3,
+    "view_reset_pass_max_deg": 40,
     "snapshot_min_interval_ms": 200,
     "snapshot_wake_wait_ms": 3000,
     "provisional": ["hold_timeout_ms", "lift_cmd_period_ms"],
@@ -165,6 +169,7 @@ class FakeEsp32:
             "motor_max_pct": 50,
             "ceiling_standalone": True,
             "ceiling_margin_mm": 500,
+            "camera_base_mm": 1800,
         }
         #: `False` にすると `WP-CAM-11` より前の昇降部のふり（`ceiling_standalone` を持たない・
         #: 送られても保存しない。試験は `lift_settings` からも消す）
@@ -297,6 +302,12 @@ class FakeEsp32:
                     or not 150 <= margin <= 3000):
                 return web.json_response({"errors": ["ceiling_margin_mm: 範囲外"]}, status=400)
             self.lift_settings["ceiling_margin_mm"] = margin
+        if "camera_base_mm" in data:
+            base_mm = data["camera_base_mm"]
+            if (not isinstance(base_mm, int) or isinstance(base_mm, bool)
+                    or not 0 <= base_mm <= 5000):
+                return web.json_response({"errors": ["camera_base_mm: 範囲外"]}, status=400)
+            self.lift_settings["camera_base_mm"] = base_mm
         return web.json_response({"settings": self.lift_settings, "using_defaults": False})
 
     async def _send_states(self) -> None:

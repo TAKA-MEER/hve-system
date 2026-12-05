@@ -177,6 +177,7 @@ class ModulePort:
         if not self._live:
             self._live = True
         self.record = self._make_record(conn, aim["press"], "MOVING", "NONE")
+        self._control.cancel_view_reset()  # ss の `aim`（ヨーを回す・ピッチを置く）で視点リセットはやめる
         if pitch is not None:
             # 同じ目標を繰り返し送っても片寄せはやり直さない（向きが分かったあと）。
             # 起動したときなど向きが分からない間は、同じ角度の `aim` でも片寄せする

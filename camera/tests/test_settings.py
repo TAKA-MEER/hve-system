@@ -81,6 +81,15 @@ def test_ceiling_margin_mm_is_optional_and_an_integer_in_range():
         assert any("ceiling_margin_mm" in e for e in errors), bad
 
 
+def test_camera_base_mm_is_optional_and_an_integer_in_range():
+    """`camera_base_mm` は無くてもよい。あれば 0〜5000 の整数（真偽値・小数・文字列は不可）。"""
+    for value in (0, 1800, 5000):
+        assert validate_settings({**FULL_DEFAULTS, "camera_base_mm": value}, PARAMS) == []
+    for bad in (-1, 5001, 1800.5, "1800", True, False, None, [], {}):
+        errors = validate_settings({**FULL_DEFAULTS, "camera_base_mm": bad}, PARAMS)
+        assert any("camera_base_mm" in e for e in errors), bad
+
+
 def test_the_defaults_in_the_code_are_the_protocol_examples():
     """実装の既定値が protocol §3 の例の値と食い違わない。"""
     assert settings_mod._DEFAULT_SETTINGS == PROTOCOL_DEFAULTS

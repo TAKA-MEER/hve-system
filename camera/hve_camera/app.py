@@ -55,6 +55,8 @@ from hve_camera.power import IdlePower, PowerState
 from hve_camera.settings import (
     LIFT_AXES,
     MOTOR_MAX_PCT_DEFAULT,
+    CAMERA_BASE_MM_DEFAULT,
+    CAMERA_BASE_MM_KEY,
     CEILING_MARGIN_MM_DEFAULT,
     CEILING_MARGIN_MM_KEY,
     CEILING_STANDALONE_KEY,
@@ -242,6 +244,7 @@ class CameraApp:
             self._fake_lift_settings[MOTOR_MAX_PCT_KEY] = MOTOR_MAX_PCT_DEFAULT
             self._fake_lift_settings[CEILING_STANDALONE_KEY] = True
             self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = CEILING_MARGIN_MM_DEFAULT
+            self._fake_lift_settings[CAMERA_BASE_MM_KEY] = CAMERA_BASE_MM_DEFAULT
         else:
             self._fake_lift_settings = None
 
@@ -486,10 +489,23 @@ class CameraApp:
 
         kind = data.get("t")
         # **操作の入口だけが `touch()` を呼ぶ**（画面を開く・映像の接続・状態を読むだけでは呼ばない）
-        if kind in ("hold", "release", "zoom", "touch", "yaw_rehome", "lift_goto"):
+        if kind in ("hold", "release", "zoom", "touch", "yaw_rehome", "lift_goto", "look", "release_look", "view_reset"):
             await self._touch()
         if kind == "touch":
             return  # 静止画のボタンなど。`hve_camera` に操作を知らせるだけ
+        if kind == "look":
+            if self.control.look(data.get("yaw_dps"), data.get("pitch_dps"), owner=ws):
+                state_look = self.control.build_state(0)["look"]
+                if state_look["yaw_dps"] != 0.0 or state_look["pitch_dps"] != 0.0:
+                    # 画面が動かしたら取って代わる（ss の `aim` は `PREEMPTED`）
+                    await self.port.preempt_by_ui()
+            return
+        if kind == "release_look":
+            self.control.release_look(ws)
+            return
+        if kind == "view_reset":
+            await self._do_view_reset()
+            return
         if kind == "lift_goto":
             if self.control.lift_goto(data.get("id"), data.get("mode"), data.get("target_mm"), data.get("speed"), owner=ws):
                 # 画面が押したら取って代わる（ss の `aim` は `PREEMPTED`）
@@ -546,11 +562,26 @@ class CameraApp:
         原点を捨て（`yaw_zeroed: false`・`yaw_deg: null`）、`FAILED` も解いて `SEARCHING` から始める。
         `touch()`（呼び出し側が呼ぶ）・`mark_motion`・ss が持ち主なら `PREEMPTED`（今の `yaw_zero` と同じ扱い）。
         `/ws/module` からは受けない（`ModulePort` は知らない種類として捨てる）。
+        視点リセットが動いていればやめる（`CANCELLED`）。
         """
+        self.control.cancel_view_reset()
         if self.control.yaw_home is not None:
             self.control.yaw_home.rehome()
         else:
             self.yaw.drop_origin()
+        self.control.mark_motion()
+        await self.port.preempt_by_ui()
+
+    async def _do_view_reset(self) -> None:
+        """視点リセット（画面の WS の `view_reset`。[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §3）。
+
+        倍率を 1・ピッチの目標角を 0（`aim` と同じ片寄せ）にし、ヨーの状態機械を始める。
+        `touch()`（呼び出し側が呼ぶ）・`mark_motion`・ss が持ち主なら `PREEMPTED`。
+        **`/ws/module` からは受けない**（`ModulePort` は知らない種類として捨てる）。
+        """
+        await self.control.set_zoom(1)
+        await self.control.set_pitch_target(0)
+        self.control.start_view_reset()
         self.control.mark_motion()
         await self.port.preempt_by_ui()
 
@@ -616,6 +647,7 @@ class CameraApp:
     def _drop_client(self, ws: web.WebSocketResponse) -> None:
         """画面を一覧から外す。**その画面が押していた操作は `release` 扱いにする。**"""
         self._clients.pop(ws, None)
+        self.control.release_look(ws)  # その画面の `look` も 0 にする（他人の操作は消さない）
         if self._owner is ws:
             self._owner = None
             self.control.release()
@@ -660,6 +692,8 @@ class CameraApp:
             lift_body[CEILING_STANDALONE_KEY] = data[CEILING_STANDALONE_KEY]
         if CEILING_MARGIN_MM_KEY in data:
             lift_body[CEILING_MARGIN_MM_KEY] = data[CEILING_MARGIN_MM_KEY]
+        if CAMERA_BASE_MM_KEY in data:
+            lift_body[CAMERA_BASE_MM_KEY] = data[CAMERA_BASE_MM_KEY]
         status, lift_errors = await self._put_lift_settings(lift_body)
         if status is None:
             return web.json_response({"errors": ["昇降部に繋がらない"]}, status=503)
@@ -748,6 +782,10 @@ class CameraApp:
         margin = settings.get(CEILING_MARGIN_MM_KEY)
         if isinstance(margin, int) and not isinstance(margin, bool):
             body[CEILING_MARGIN_MM_KEY] = margin
+        # 同じく、`camera_base_mm` は整数のときだけ載せる（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §4）
+        base_mm = settings.get(CAMERA_BASE_MM_KEY)
+        if isinstance(base_mm, int) and not isinstance(base_mm, bool):
+            body[CAMERA_BASE_MM_KEY] = base_mm
         if validate_settings(body, self._params, axes=LIFT_AXES):
             return None
         return body
@@ -761,9 +799,11 @@ class CameraApp:
             # 作り直すので、欠けた `ceiling_standalone` は今の値を引き継ぐ（`true` に戻さない）
             kept = self._fake_lift_settings.get(CEILING_STANDALONE_KEY, True)
             kept_margin = self._fake_lift_settings.get(CEILING_MARGIN_MM_KEY, CEILING_MARGIN_MM_DEFAULT)
+            kept_base = self._fake_lift_settings.get(CAMERA_BASE_MM_KEY, CAMERA_BASE_MM_DEFAULT)
             self._fake_lift_settings = {axis: dict(body[axis]) for axis in LIFT_AXES}
             self._fake_lift_settings[CEILING_STANDALONE_KEY] = kept
             self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = kept_margin
+            self._fake_lift_settings[CAMERA_BASE_MM_KEY] = kept_base
             self._fake_lift_settings[MOTOR_MAX_PCT_KEY] = body[MOTOR_MAX_PCT_KEY]
             if CEILING_STANDALONE_KEY in body:
                 self._fake_lift_settings[CEILING_STANDALONE_KEY] = body[CEILING_STANDALONE_KEY]
@@ -772,6 +812,8 @@ class CameraApp:
                 fake.set_ceiling_standalone(self._fake_lift_settings[CEILING_STANDALONE_KEY])
             if CEILING_MARGIN_MM_KEY in body:
                 self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = body[CEILING_MARGIN_MM_KEY]
+            if CAMERA_BASE_MM_KEY in body:
+                self._fake_lift_settings[CAMERA_BASE_MM_KEY] = body[CAMERA_BASE_MM_KEY]
             if fake is not None and hasattr(fake, "set_ceiling_margin_mm"):
                 fake.set_ceiling_margin_mm(self._fake_lift_settings[CEILING_MARGIN_MM_KEY])
             return 200, []
