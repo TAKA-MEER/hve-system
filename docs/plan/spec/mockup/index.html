@@ -268,7 +268,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
     <button data-v="power">省電力中</button>
     <button data-v="arm">測定機構の確認</button>
   </span>
-  <span class="grp"><button id="mTop" class="on">上端の検知なし</button><button id="mFake">偽物のモード</button></span>
+  <span class="grp"><button id="mTop">上端の検知なし</button><button id="mFake">偽物のモード</button></span>
 </div>
 
 <div id="stage">
@@ -478,7 +478,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
   const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>';
 
   // ---- 状態（シミュレーション） ----
-  const S = {screen:'cam', prevScreen:'cam', port:false, st:'normal', topOff:true, fake:false,
+  const S = {screen:'cam', prevScreen:'cam', port:false, st:'normal', topOff:false, fake:false,
              h:1200, ceilAt:2400, target:1500, base:1800, pitchInv:false, camCtl:'stick', stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true,
              sp:{up:100, down:100, p:10, y:10}};
   const GAUGE_FULL = 1800, MARGIN = 500;
@@ -592,7 +592,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
     let bt = '';
     if (S.st === 'ceilNear' && S.screen === 'cam' && !S.active) bt = '天井が近いため上昇できません';
     if (S.lastStop) bt = S.lastStop;
-    const arrived = !bt && S.arrivedAt && performance.now() - S.arrivedAt < 3000;
+    const arrived = !bt && !!S.arrivedAt && performance.now() - S.arrivedAt < 3000;   // 真偽にする（undefined を toggle に渡すと毎フレーム反転して帯が点滅する）
     band.innerHTML = bt ? WARN + bt : arrived ? '着きました' : '';
     band.classList.toggle('show', !!bt || arrived); band.classList.toggle('ok', !bt && !!arrived);
     // 映像
