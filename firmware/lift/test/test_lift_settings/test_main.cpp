@@ -373,6 +373,126 @@ void test_to_json_writes_margin_and_round_trips() {
   TEST_ASSERT_GREATER_THAN(0, lift_settings_to_json(settings, json, sizeof(json)));
 }
 
+// --- camera_base_mm（2026-12-05。protocol §3。WP-LIFT-22）---
+
+namespace {
+std::string body_with_camera_base(const char* value_json) {
+  return std::string("{\"lift_up\":{\"min\":5,\"max\":50,\"init\":20},"
+                     "\"lift_down\":{\"min\":6,\"max\":55,\"init\":25},"
+                     "\"motor_max_pct\":40,\"camera_base_mm\":") +
+         value_json + "}";
+}
+}  // namespace
+
+void test_camera_base_default_and_range() {
+  TEST_ASSERT_EQUAL_INT(1800, LiftSettings().camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(1800, CAMERA_BASE_MM_DEFAULT);
+  TEST_ASSERT_EQUAL_INT(0, CAMERA_BASE_MM_MIN);
+  TEST_ASSERT_EQUAL_INT(5000, CAMERA_BASE_MM_MAX);
+  TEST_ASSERT_TRUE(validate_lift_settings(LiftSettings()));
+  LiftSettings s;
+  s.camera_base_mm = CAMERA_BASE_MM_MIN;
+  TEST_ASSERT_TRUE(validate_lift_settings(s));
+  s.camera_base_mm = CAMERA_BASE_MM_MAX;
+  TEST_ASSERT_TRUE(validate_lift_settings(s));
+  s.camera_base_mm = CAMERA_BASE_MM_MIN - 1;
+  TEST_ASSERT_FALSE(validate_lift_settings(s));
+  s.camera_base_mm = CAMERA_BASE_MM_MAX + 1;
+  TEST_ASSERT_FALSE(validate_lift_settings(s));
+}
+
+// 変異 3: 範囲の外（-1・5001）・整数でない（1800.5・"1800"・true）を受け付ける
+void test_camera_base_out_of_range_or_wrong_type_is_rejected() {
+  LiftSettings current;
+  LiftSettings out;
+  TEST_ASSERT_TRUE(lift_settings_from_put(body_with_camera_base("0").c_str(), current, &out));
+  TEST_ASSERT_EQUAL_INT(0, out.camera_base_mm);
+  TEST_ASSERT_TRUE(lift_settings_from_put(body_with_camera_base("5000").c_str(), current, &out));
+  TEST_ASSERT_EQUAL_INT(5000, out.camera_base_mm);
+  const char* bad[] = {"-1", "5001", "1800.5", "\"1800\"", "true", "false", "null", "[]", "{}"};
+  for (const char* value : bad) {
+    TEST_ASSERT_FALSE_MESSAGE(
+        lift_settings_from_put(body_with_camera_base(value).c_str(), current, &out), value);
+    TEST_ASSERT_FALSE_MESSAGE(lift_settings_from_json(body_with_camera_base(value).c_str(), &out),
+                              value);
+  }
+}
+
+// 変異 1: NVS に欄が無いと全体が既定値になる（using_defaults を立てる・速さが戻る）・1800 以外で読む
+void test_saved_without_camera_base_reads_1800_and_keeps_other_items() {
+  bool using_defaults = true;
+  const LiftSettings s = lift_settings_from_saved(kBodyWithoutStandalone, &using_defaults);
+  TEST_ASSERT_FALSE(using_defaults);
+  TEST_ASSERT_EQUAL_INT(1800, s.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(5, s.up.min_mm_s);
+  TEST_ASSERT_EQUAL_INT(25, s.down.init_mm_s);
+  TEST_ASSERT_EQUAL_INT(40, s.motor_max_pct);
+}
+
+void test_saved_camera_base_is_kept_and_bad_saved_camera_base_uses_defaults() {
+  bool using_defaults = true;
+  LiftSettings s = lift_settings_from_saved(body_with_camera_base("2400").c_str(), &using_defaults);
+  TEST_ASSERT_FALSE(using_defaults);
+  TEST_ASSERT_EQUAL_INT(2400, s.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(40, s.motor_max_pct);
+  s = lift_settings_from_saved(body_with_camera_base("5001").c_str(), &using_defaults);
+  TEST_ASSERT_TRUE(using_defaults);
+  TEST_ASSERT_EQUAL_INT(1800, s.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(LIFT_MOTOR_MAX_PCT_DEFAULT, s.motor_max_pct);
+}
+
+// 変異 2: 欄の無い PUT で、保存してある 2400 が 1800 に戻る
+void test_put_without_camera_base_keeps_current_value() {
+  LiftSettings current;
+  current.camera_base_mm = 2400;
+  current.ceiling_margin_mm = 1000;
+  LiftSettings out;
+  TEST_ASSERT_TRUE(lift_settings_from_put(kBodyWithoutStandalone, current, &out));
+  TEST_ASSERT_EQUAL_INT(2400, out.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(1000, out.ceiling_margin_mm);
+  TEST_ASSERT_EQUAL_INT(40, out.motor_max_pct);
+}
+
+void test_put_with_camera_base_overrides_current_value() {
+  LiftSettings current;
+  current.camera_base_mm = 2400;
+  LiftSettings out;
+  TEST_ASSERT_TRUE(lift_settings_from_put(body_with_camera_base("900").c_str(), current, &out));
+  TEST_ASSERT_EQUAL_INT(900, out.camera_base_mm);
+}
+
+// 変異 4: 範囲の外の PUT で、ほかの項目だけ保存される（全体を拒否する。out は既定のまま）
+void test_put_with_bad_camera_base_rejects_whole_body() {
+  LiftSettings current;
+  current.camera_base_mm = 2400;
+  LiftSettings out;
+  out.motor_max_pct = 77;
+  TEST_ASSERT_FALSE(lift_settings_from_put(body_with_camera_base("5001").c_str(), current, &out));
+  // 部分的に読んだ値（motor_max_pct 40 など）を out に残さない
+  TEST_ASSERT_EQUAL_INT(LIFT_MOTOR_MAX_PCT_DEFAULT, out.motor_max_pct);
+  TEST_ASSERT_EQUAL_INT(10, out.up.min_mm_s);  // 既定値（LiftAxisSettings）
+}
+
+// 変異 5: GET に載せない（to_json が camera_base_mm を出さない）
+void test_to_json_writes_camera_base_and_round_trips() {
+  LiftSettings settings;
+  settings.camera_base_mm = 2400;
+  char json[256];
+  TEST_ASSERT_GREATER_THAN(0, lift_settings_to_json(settings, json, sizeof(json)));
+  TEST_ASSERT_NOT_NULL(std::strstr(json, "\"camera_base_mm\":2400"));
+  LiftSettings back;
+  TEST_ASSERT_TRUE(lift_settings_from_json(json, &back));
+  TEST_ASSERT_EQUAL_INT(2400, back.camera_base_mm);
+  // 最悪の長さでも main.cpp の 192 バイトの書き出し先に入る
+  settings.up = {255, 255, 100};
+  settings.down = {100, 255, 255};
+  settings.motor_max_pct = 100;
+  settings.ceiling_margin_mm = 3000;
+  settings.camera_base_mm = 5000;
+  char json192[192];
+  TEST_ASSERT_GREATER_THAN(0, lift_settings_to_json(settings, json192, sizeof(json192)));
+}
+
 int main(int /*argc*/, char** /*argv*/) {
   UNITY_BEGIN();
 
@@ -403,6 +523,14 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_put_with_margin_overrides_current_value);
   RUN_TEST(test_put_with_bad_margin_rejects_whole_body);
   RUN_TEST(test_to_json_writes_margin_and_round_trips);
+  RUN_TEST(test_camera_base_default_and_range);
+  RUN_TEST(test_camera_base_out_of_range_or_wrong_type_is_rejected);
+  RUN_TEST(test_saved_without_camera_base_reads_1800_and_keeps_other_items);
+  RUN_TEST(test_saved_camera_base_is_kept_and_bad_saved_camera_base_uses_defaults);
+  RUN_TEST(test_put_without_camera_base_keeps_current_value);
+  RUN_TEST(test_put_with_camera_base_overrides_current_value);
+  RUN_TEST(test_put_with_bad_camera_base_rejects_whole_body);
+  RUN_TEST(test_to_json_writes_camera_base_and_round_trips);
 
   return UNITY_END();
 }
