@@ -141,6 +141,8 @@ async def test_view_reset_is_not_accepted_from_ws_module() -> None:
         module = await rig.client.ws_connect("/ws/module")
         await module.send_json({"t": "hello", "name": "ss", "role": "control", "operator": "auto"})
         await module.send_json({"t": "view_reset"})
+        import asyncio as _aio
+        await _aio.sleep(0.3)  # 受け付けてしまうならこのあいだに動く
         state = await rig.pump()
         assert state["view_reset"] is None
         assert rig.camera.control.view_reset_state() is None

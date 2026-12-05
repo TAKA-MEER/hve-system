@@ -111,8 +111,8 @@ async def test_look_and_lift_hold_run_together() -> None:
     """変異 3 の芯。昇降の `hold` が `look` を消さない／`look` が昇降を消さない。"""
     rig = Loop()
     await rig.step()
-    rig.loop.hold("lift_up", 30)
-    rig.loop.look(10, 0)
+    rig.loop.look(10, 0)  # 先に `look`
+    rig.loop.hold("lift_up", 30)  # あとから昇降の `hold`
     await rig.step()
     assert rig.lift.hold_history, "昇降の `hold` を送る"
     assert rig.hw.yaw_running, "ヨーは `look` で回る"
