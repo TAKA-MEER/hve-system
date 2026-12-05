@@ -384,3 +384,105 @@ test('理由の文言は 1 行にまとめる（画面からはみ出さない�
   assert.equal(many.errors.length, 2);
   assert.equal(app.settingsErrorText(many.errors), '上昇: 下限 ≦ 初期値 ≦ 上限 にしてください（ほか 1 件）');
 });
+
+/* --- th-system に合わせた画面（WP-LIFTUI-09） --- */
+
+test('床からの高さは camera_base_mm を足す（§4）。読めなければ —', () => {
+  assert.equal(app.floorHeightText(1200, true, 1800), '3000');
+  assert.equal(app.floorHeightText(0, true, 1800), '1800'); // 下端にいても押せる前提。表示は床から
+  assert.equal(app.floorHeightText(1200, false, 1800), '—');
+  assert.equal(app.floorHeightText(null, true, 1800), '—');
+});
+
+test('目標の入力（床から mm）→ target_mm は camera_base_mm を引く（§4）', () => {
+  assert.equal(app.targetFromFloor('2400', 1800), 600);
+  assert.equal(app.targetFromFloor('1800', 1800), 0); // 下端
+  assert.equal(app.targetFromFloor('3600', 1800), 1800); // 上端
+  assert.equal(app.targetFromFloor('1799', 1800), null);
+  assert.equal(app.targetFromFloor('3601', 1800), null);
+  assert.equal(app.targetFromFloor('', 1800), null);
+  assert.equal(app.targetFromFloor('abc', 1800), null);
+});
+
+test('「停止する │ 目標の高さへ」トグルは入力欄の今の値で毎回計算する（§1.4）', () => {
+  // 止まっている。入力が範囲内で現在と違う → 目標へだけ押せる（緑の .can 相当）
+  const t = app.toggleState('2400', 1800, 500, true, false);
+  assert.deepEqual(t, {goCan: true, goWhy: null, stopCan: false, stopWhy: '止めるものがありません'});
+  // 移動中は停止だけ押せる
+  const m = app.toggleState('2400', 1800, 500, true, true);
+  assert.equal(m.goCan, false); assert.equal(m.goWhy, '移動中です');
+  assert.equal(m.stopCan, true);
+  // 同じ高さ・範囲外・空欄・読めないは目標へ押せない
+  assert.equal(app.toggleState('2400', 1800, 600, true, false).goCan, false); // 600=2400-1800 同じ高さ
+  assert.equal(app.toggleState('3000', 1800, 1200, true, false).goCan, false); // 同じ高さ
+  assert.equal(app.toggleState('100', 1800, 500, true, false).goCan, false);
+  assert.equal(app.toggleState('', 1800, 500, true, false).goCan, false);
+  assert.equal(app.toggleState('2400', 1800, 500, false, false).goCan, false);
+  // 止まっているのに停止するが押せない（変異の縛り）
+  assert.equal(app.toggleState('2400', 1800, 500, true, false).stopCan, false);
+});
+
+test('状態の札は §1.2（昇降部の画面）', () => {
+  assert.deepEqual(app.pillFor(null, null, true), {text: '状態不明', tone: 'warn'});
+  assert.deepEqual(app.pillFor({owner: 'ui', dir: 'up'}, null, false), {text: '上昇中', tone: 'go'});
+  assert.deepEqual(app.pillFor({owner: 'ui', dir: 'down'}, null, false), {text: '下降中', tone: 'go'});
+  assert.deepEqual(app.pillFor({owner: 'ui', dir: 'up'}, 'bottom', false), {text: '下端へ移動中', tone: 'go'});
+  assert.deepEqual(app.pillFor({owner: 'button', dir: 'up'}, null, false), {text: '物理ボタンで操作中', tone: ''});
+  assert.deepEqual(
+    app.pillFor({owner: 'module', owner_name: 'fk', dir: 'up', modules: [{name: 'fk', busy_label: '測定操作中'}]}, null, false),
+    {text: '測定操作中', tone: ''});
+  assert.deepEqual(app.pillFor({owner: null, dir: 'stop'}, null, false), {text: '', tone: ''});
+});
+
+test('下段は平常なら空。異常は切断＞測定機構＞腕＞上端の検知なし（§1.2）', () => {
+  assert.deepEqual(app.faultEntries({top_detect: true, arm: null}, false), []);
+  const cut = app.faultEntries(null, true);
+  assert.ok(cut.some((e) => e.text === '昇降部と切断' && e.cls === 'ab'));
+  const arm = app.faultEntries({top_detect: true, arm: {link: false, confirm: 1, out: null}}, false);
+  assert.ok(arm.some((e) => e.text === '測定機構と通信できない'));
+  const out = app.faultEntries({top_detect: false, height_ok: true, arm: {link: true, out: true}}, false);
+  assert.ok(out.some((e) => e.text === '腕が出ています'));
+  assert.ok(out.some((e) => e.text === '上端の検知なし' && e.blink === true));
+  const home = app.faultEntries({top_detect: true, height_ok: false, arm: {link: true, out: true}}, false);
+  assert.ok(home.some((e) => e.text.includes('下げる前に腕を格納')));
+});
+
+test('直近の異常は解消後 recent_fault_ms の間だけ残る', () => {
+  const now = Date.now();
+  assert.match(app.recentFaultText({text: '昇降部と切断', at: now}, now), /直近の異常：昇降部と切断/);
+  assert.equal(app.recentFaultText({text: '昇降部と切断', at: now - 180001}, now), null);
+  assert.equal(app.recentFaultText(null, now), null);
+});
+
+test('天井を使うか（#stCeil）', () => {
+  assert.equal(app.ceilingUseText({used: true}, 'ui'), '使う');
+  assert.equal(app.ceilingUseText({used: false, standalone: 'SETTING_OFF'}, 'ui'), '使わない（設定が切）');
+  assert.equal(app.ceilingUseText({used: false, standalone: 'NO_SOURCE'}, null), '使わない（通信なし）');
+  assert.equal(app.ceilingUseText(null, null), '—');
+});
+
+test('下端でのカメラの高さは 0〜5000 の整数（§4）', () => {
+  assert.equal(app.SETTING_CAMERA_BASE.key, 'camera_base_mm');
+  for (const good of [0, 1800, 5000]) assert.equal(app.validateCameraBase(good).ok, true);
+  for (const bad of [-1, 5001, 1800.5, 'abc', '', null]) assert.equal(app.validateCameraBase(bad).ok, false);
+});
+
+test('測った速さの表示は #height の下の小さい文字', () => {
+  assert.equal(app.liftSpeedText('up', 100, 98), '上昇中 100 mm/s（測定 98 mm/s）');
+  assert.equal(app.liftSpeedText('stop', 0, 0), '');
+});
+
+test('camera_base_mm が 0 のとき 1800 に化けない（0 は正しい値）', () => {
+  assert.equal(app.targetFromFloor('500', 0), 500);
+  assert.equal(app.targetFromFloor('0', 0), 0);
+  assert.equal(app.targetFromFloor('1800', 0), 1800);
+  // トグルの範囲は 0〜1800
+  const t = app.toggleState('500', 0, 100, true, false);
+  assert.equal(t.goCan, true);
+  const out = app.toggleState('2000', 0, 100, true, false);
+  assert.equal(out.goCan, false);
+  assert.match(out.goWhy, /目標は 0〜1800 mm/);
+  // 有限でないときだけ既定（1800）
+  assert.equal(app.targetFromFloor('2300', null), 500);
+  assert.equal(app.targetFromFloor('2300', 'x'), 500);
+});

@@ -16,6 +16,9 @@
 //    反映されている
 // 7. 画面の上昇が、距離計を持つ上部モジュールの新しい近い値で CEILING_NEAR で止まり、
 //    その上部モジュールが切れる（出どころ無し）と天井を使わずに上がる
+// 18. 床からの高さ（#height = camera_base_mm + height_mm）とトグルの押せる側（§1.4）
+// 19. 異常の下段（#faultBox）と札（#statePill）
+// 20. 設定の「高さ」区分の保存（PUT に camera_base_mm が載る）
 // 9. 測定機構: 通信が切れる（arm が来なくなる）とダイアログが出て、通信が戻ると答えなくても消え、
 //    2 回目の止めでは**いまの番号**を載せた arm_confirm が送られて解ける。原点の前の警告は
 //    高さが読めず・通信できて・out が true の 3 つが揃ったときだけ出る（render の呼び出し側）
@@ -81,7 +84,7 @@ async function openScreen(browser) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(BASE + '/');
   await page.waitForFunction(
-    () => document.getElementById('stHeight').textContent.trim() !== '—',
+    () => document.getElementById('stPos').textContent.trim() !== '—',
     null,
     {timeout: 5000}
   );
@@ -94,7 +97,7 @@ async function openScreen(browser) {
 
 /** 上昇のボタンで押す（pointerdown だけ。離さない） */
 async function pressUp(page) {
-  const box = await page.locator('[data-dir=up]').boundingBox();
+  const box = await page.locator('.hold[data-axis=lift_up]').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
 }
@@ -119,7 +122,7 @@ async function tapUiMessages(browser) {
   });
   await page.goto(BASE + '/');
   await page.waitForFunction(
-    () => document.getElementById('stHeight').textContent.trim() !== '—',
+    () => document.getElementById('stPos').textContent.trim() !== '—',
     null,
     {timeout: 5000}
   );
@@ -174,7 +177,7 @@ test('2 押し始めごとに press が増える', async (browser) => {
   await postFake({height_mm: 1200, bottom: false});
   const tap = await tapUiMessages(browser);
   try {
-    const up = tap.page.locator('[data-dir=up]');
+    const up = tap.page.locator('.hold[data-axis=lift_up]');
     const box = await up.boundingBox();
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
@@ -230,8 +233,8 @@ test('10 目標の高さへで着いて、送るのをやめる', async (browser
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.fill('#gHeight', '830');
-    await tap.page.click('#btnTarget');
+    await tap.page.fill('#gotoTarget', '2630');
+    await tap.page.click('#gotoGo');
     // 着くまで動く（800 → 830。fake の速さは初期値 100 mm/s）
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.owner === 'ui', 2000, '移動する');
     const arrived = await watcher.waitFor((s) => s.goto && s.goto.status === 'ARRIVED', 4000, '着く');
@@ -243,7 +246,7 @@ test('10 目標の高さへで着いて、送るのをやめる', async (browser
     assert.equal(sentAfter, sentBefore, `着いたあとも goto を送り続けている（${sentBefore} → ${sentAfter}）`);
     // 画面にも「着きました」と出る
     await tap.page.waitForFunction(
-      () => document.getElementById('gotoBar').textContent.includes('着きました'), null, {timeout: 3000});
+      () => document.getElementById('band').textContent.includes('着きました'), null, {timeout: 3000});
   } finally {
     watcher.close();
     await tap.cleanup();
@@ -257,7 +260,7 @@ test('11 下端へで下端に着いて、下降の送り続けをやめる', as
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.click('#btnBottom');
+    await tap.page.click('#gotoBottom');
     await watcher.waitFor((s) => s.owner === 'ui' && s.dir === 'down', 2500, '下降する');
     // 下端に着いたことを偽物の下端スイッチ（`bottom`）に知らせる
     await postFake({bottom: true});
@@ -268,11 +271,11 @@ test('11 下端へで下端に着いて、下降の送り続けをやめる', as
     const heldAfter = (await tap.sent()).filter((m) => m && m.t === 'hold' && m.dir === 'down').length;
     assert.equal(heldAfter, heldBefore, `下端に着いたあとも下降を送り続けている（${heldBefore} → ${heldAfter}）`);
     await tap.page.waitForFunction(
-      () => document.getElementById('gotoBar').textContent.includes('着きました'), null, {timeout: 3000});
+      () => document.getElementById('band').textContent.includes('着きました'), null, {timeout: 3000});
     // 別の押し始めで press が違うこと（下端スイッチを離してから）
     await postFake({bottom: false, height_mm: 300});
-    await tap.page.fill('#gHeight', '100');
-    await tap.page.click('#btnTarget');
+    await tap.page.fill('#gotoTarget', '1900');
+    await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING', 2000, '目標へ動く');
     const gotos = (await tap.sent()).filter((m) => m && m.t === 'goto');
     assert.ok(gotos.length >= 1);
@@ -292,10 +295,10 @@ test('12 途中で「停止」を押すと release で止まる', async (browser
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.fill('#gHeight', '1400');
-    await tap.page.click('#btnTarget');
+    await tap.page.fill('#gotoTarget', '3200');
+    await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.dir === 'up', 2000, '移動する');
-    await tap.page.click('#btnStop');
+    await tap.page.click('#gotoStop');
     // release が送られてすぐ止まる（CMD_TIMEOUT まで動かない。変異 5 の縛り）
     const stopped = await watcher.waitFor((s) => s.dir === 'stop', TIMEOUT_MS - 2 * STATE_MS, '止まる');
     assert.notEqual(stopped.reason, 'CMD_TIMEOUT', '停止を押したのに CMD_TIMEOUT で止まった（release を送っていない）');
@@ -313,9 +316,9 @@ test('13 高さが読めない間は「目標の高さへ」を押せない', as
   const {page, cleanup} = await openScreen(browser);
   try {
     await page.waitForFunction(
-      () => document.getElementById('btnTarget').disabled === true, null, {timeout: 3000});
+      () => document.getElementById('gotoGo').classList.contains('dis'), null, {timeout: 3000});
     // 下端へは原点を取る前でも使える
-    assert.equal(await page.locator('#btnBottom').isEnabled(), true, '高さが読めなくても下端へは押せる');
+    assert.equal(await page.evaluate(() => !document.getElementById('gotoBottom').classList.contains('dis')), true, '高さが読めなくても下端へは押せる');
   } finally {
     await postFake({height_ok: true});
     await cleanup();
@@ -339,8 +342,8 @@ test('14 目標が下なら下降の速さで送る', async (browser) => {
       set('sUp', 40);
       set('sDown', 100);
     });
-    await tap.page.fill('#gHeight', '600');
-    await tap.page.click('#btnTarget');
+    await tap.page.fill('#gotoTarget', '2400');
+    await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.dir === 'down', 2000, '下降で動く');
     const gotos = (await tap.sent()).filter((m) => m && m.t === 'goto');
     assert.ok(gotos.length >= 1);
@@ -359,12 +362,12 @@ test('15 下端へで昇降部が止まったら、リトライを止めて「�
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.click('#btnBottom');
+    await tap.page.click('#gotoBottom');
     // stall が真の間は ENCODER_STALL で止まる。猶予のあと stop を見て（2 回目）止まる
     await watcher.waitFor((s) => s.reason === 'ENCODER_STALL' && s.dir === 'stop', 4000, '止まる');
     await tap.page.waitForFunction(
-      () => document.getElementById('btnStop').style.display === 'none' &&
-            document.getElementById('gotoBar').textContent.includes('着かなかった'), null, {timeout: 4000});
+      () => document.getElementById('gotoStop').classList.contains('dis') &&
+            document.getElementById('band').textContent.includes('着かなかった'), null, {timeout: 4000});
   } finally {
     watcher.close();
     await postFake({stall: false});
@@ -380,7 +383,7 @@ test('16 下端へで上部モジュールが持ち主になったら移動が�
   await watcher.opened;
   let module = null;
   try {
-    await tap.page.click('#btnBottom');
+    await tap.page.click('#gotoBottom');
     await watcher.waitFor((s) => s.owner === 'ui' && s.dir === 'down', 2500, '下降する');
     // 別の接続（上部モジュール）が新しい press で持ち主になる
     module = await new Promise((resolve, reject) => {
@@ -395,8 +398,8 @@ test('16 下端へで上部モジュールが持ち主になったら移動が�
     });
     // 画面は移動を終わらせて（停止ボタンが消える。「取って代わられた」の理由を出す）
     await tap.page.waitForFunction(
-      () => document.getElementById('btnStop').style.display === 'none', null, {timeout: 5000});
-    const bar = await tap.page.evaluate(() => document.getElementById('gotoBar').textContent);
+      () => document.getElementById('gotoStop').classList.contains('dis'), null, {timeout: 5000});
+    const bar = await tap.page.evaluate(() => document.getElementById('band').textContent);
     assert.match(bar, /着かなかった|取って代わられた/, `取られた理由が出ていない（${bar}）`);
   } finally {
     if (module) { clearInterval(module.timer); module.close(); }
@@ -427,10 +430,10 @@ test('17 WS が切れたら移動中をやめる（繋ぎ直しても送り直�
   });
   await page.goto(BASE + '/');
   await page.waitForFunction(
-    () => document.getElementById('stHeight').textContent.trim() !== '—', null, {timeout: 5000});
+    () => document.getElementById('stPos').textContent.trim() !== '—', null, {timeout: 5000});
   try {
-    await page.fill('#gHeight', '1400');
-    await page.click('#btnTarget');
+    await page.fill('#gotoTarget', '3200');
+    await page.click('#gotoGo');
     await page.waitForTimeout(3 * HOLD_MS);
     const countAfterStart = await page.evaluate(() =>
       (window.__sent || []).filter((s) => { try { return JSON.parse(s).t === 'goto'; } catch { return false; } }).length);
@@ -438,7 +441,7 @@ test('17 WS が切れたら移動中をやめる（繋ぎ直しても送り直�
     // 画面の WS を切る。移動中は消え、再接続しても送り直さない
     await page.evaluate(() => { const s = window.__socks[window.__socks.length - 1]; if (s) s.close(); });
     await page.waitForFunction(
-      () => document.getElementById('btnStop').style.display === 'none', null, {timeout: 3000});
+      () => document.getElementById('gotoStop').classList.contains('dis'), null, {timeout: 3000});
     await page.waitForTimeout(6 * HOLD_MS);
     const counts = await page.evaluate(() =>
       (window.__sent || []).filter((s) => { try { return JSON.parse(s).t === 'goto'; } catch { return false; } }).length);
@@ -474,11 +477,11 @@ test('4 下限 > 上限は保存されない（PUT を出さない・サーバ�
     });
 
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    await page.fill('#stBody tr[data-key="lift_up"] input[data-f="min"]', '70');
-    assert.equal(await page.locator('#stSave').isDisabled(), true, '保存ボタンが無効');
+    await page.waitForSelector('#scSet.show');
+    await page.fill('#stBody tr[data-key="lift_up"] input[data-f="min"]', '250');
+    assert.equal(await page.locator('#saveSpeed').isDisabled(), true, '保存ボタンが無効');
     assert.match(await page.locator('#stErr').innerText(), /下限 ≦ 初期値 ≦ 上限/, '理由が出ている');
-    await page.locator('#stSave').click({force: true}).catch(() => {}); // 無効でも押してみる
+    await page.locator('#saveSpeed').click({force: true}).catch(() => {}); // 無効でも押してみる
     await page.waitForTimeout(200);
     assert.deepEqual(puts, [], `PUT を送っていない（${JSON.stringify(puts)}）`);
 
@@ -524,20 +527,20 @@ test('5 持ち主に busy_label・一覧に繋いだ全部・腕は true のと�
   const {page, errors, cleanup} = await openScreen(browser);
   const text = (id) => page.evaluate((i) => document.getElementById(i).textContent, id);
   try {
-    await page.waitForFunction(() => document.getElementById('stOwner').textContent === '画像認識で操作中',
+    await page.waitForFunction(() => document.getElementById('cnOwner').textContent.includes('画像認識で操作中'),
       null, {timeout: 3000});
     const list = await text('stModule');
     for (const want of ['hve-cam', 'ss', 'viewer', '127.0.0.1', '自動', '人', '状態のみ']) {
       assert.ok(list.includes(want), `一覧に ${want} が無い（${list}）`);
     }
-    assert.match(await text('bClients'), /上部 3/, '上の帯の上部モジュールの数');
+    assert.match(await text('cnClients'), /[0-9]+ 台/, '設定の端末と接続の台数');
     // arm.out が null の間は出ない。false でも出ない。true で出る
-    assert.equal(await page.locator('#armNote.show').count(), 0, 'null で腕が出ています');
+    assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています') ? 1 : 0), 0, 'null で腕が出ています');
     await postFake({arm: {out: false}});
     await page.waitForTimeout(3 * STATE_MS);
-    assert.equal(await page.locator('#armNote.show').count(), 0, 'false で腕が出ています');
+    assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています') ? 1 : 0), 0, 'false で腕が出ています');
     await postFake({arm: {out: true}});
-    await page.waitForFunction(() => document.getElementById('armNote').textContent === '腕が出ています',
+    await page.waitForFunction(() => document.getElementById('band').textContent.includes('腕が出ています'),
       null, {timeout: 3000});
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
@@ -567,37 +570,40 @@ function openSource(ceiling) {
 test('6 天井のバッジに使わない理由が出る・設定の切り替えが PUT に載る', async (browser) => {
   await postFake({height_mm: 1200, bottom: false, ceiling: null, arm: {out: null}});
   const {page, errors, cleanup} = await openScreen(browser);
-  const badge = () => page.evaluate(() => document.getElementById('bCeil').textContent.trim());
+  const badge = () => page.evaluate(() => document.getElementById('stCeil').textContent.trim());
   const waitBadge = (want) => page.waitForFunction(
-    (w) => document.getElementById('bCeil').textContent.includes(w), want, {timeout: 3000});
+    (w) => document.getElementById('stCeil').textContent.includes(w), want, {timeout: 3000});
   let source = null;
   try {
-    await waitBadge('天井: 使わない（通信なし）');
+    await waitBadge('使わない（通信なし）');
     source = await openSource({status: 'MEASURED', mm: 2000, age_ms: 0});
-    await waitBadge('天井 2000 mm');
+    await waitBadge('使う');
 
     const puts = [];
     page.on('request', (request) => {
       if (request.method() === 'PUT') puts.push(request.postData());
     });
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    const box = page.locator('#stBody input[data-axis="ceiling_standalone"]');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
+    const box = page.locator('#stStandalone');
     assert.equal(await box.isChecked(), true, '既定は入');
     await box.uncheck();
-    await page.click('#stSave');
-    await waitBadge('天井: 使わない（設定が切）');
+    await page.click('#saveCeil');
+    await waitBadge('使わない（設定が切）');
     assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
     assert.equal(JSON.parse(puts[0]).ceiling_standalone, false, 'PUT に ceiling_standalone: false が載る');
     const saved = await (await fetch(`${BASE}/api/settings`)).json();
     assert.equal(saved.settings.ceiling_standalone, false, 'サーバーに保存された');
 
+    await page.click('#setBack');
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
     assert.equal(await box.isChecked(), false, '開き直すと切のまま');
     await box.check();
-    await page.click('#stSave');
-    await waitBadge('天井 2000 mm');
+    await page.click('#saveCeil');
+    await waitBadge('使う');
     assert.equal(JSON.parse(puts[1]).ceiling_standalone, true, '入に戻す PUT');
     assert.ok((await badge()).length > 0);
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
@@ -618,7 +624,7 @@ test('7 画面の上昇は近い天井で止まり、出どころが切れると
   await watcher.opened;
   let source = await openSource({status: 'MEASURED', mm: 100, age_ms: 0});
   try {
-    await page.waitForFunction(() => document.getElementById('bCeil').textContent.includes('100 mm'),
+    await page.waitForFunction(() => document.getElementById('stCeil').textContent.includes('使う'),
       null, {timeout: 3000});
     await pressUp(page);
     const stopped = await watcher.waitFor((s) => s.owner === 'ui' && s.reason === 'CEILING_NEAR',
@@ -628,7 +634,7 @@ test('7 画面の上昇は近い天井で止まり、出どころが切れると
     // 出どころが切れた（通信なし）→ 天井を使わずに上がる。CEILING_STALE で止めない
     clearInterval(source.timer); source.close(); source = null;
     await page.waitForFunction(
-      () => document.getElementById('bCeil').textContent.includes('通信なし'), null, {timeout: 3000});
+      () => document.getElementById('stCeil').textContent.includes('使わない（通信なし）'), null, {timeout: 3000});
     await pressUp(page);
     await watcher.waitFor((s) => s.owner === 'ui' && s.dir === 'up', 1500, '出どころが無いと上がる');
     await page.mouse.up();
@@ -656,29 +662,56 @@ test('8 天井の閾値は範囲の外で PUT を出さず、保存すると PUT
       if (request.method() === 'PUT') puts.push(request.postData());
     });
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
-    const input = page.locator('#stBody input[data-axis="ceiling_margin_mm"]');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
+    const input = page.locator('#stMargin');
     assert.equal(await input.inputValue(), '500', '既定は 500');
     await input.fill('149');
-    assert.equal(await page.locator('#stSave').isDisabled(), true, '149 は保存できない');
-    await page.locator('#stSave').click({force: true}).catch(() => {});
+    assert.equal(await page.locator('#saveCeil').isDisabled(), true, '149 は保存できない');
+    await page.locator('#saveCeil').click({force: true}).catch(() => {});
     assert.equal(puts.length, 0, `範囲の外では PUT を出さない（${JSON.stringify(puts)}）`);
     await input.fill('2500');
-    await page.click('#stSave');
-    await page.waitForSelector('#settings.show', {state: 'hidden'});
+    await page.click('#saveCeil');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
+    await page.click('#setBack');
     assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
     assert.equal(JSON.parse(puts[0]).ceiling_margin_mm, 2500, 'PUT に ceiling_margin_mm: 2500 が載る');
     const saved = await (await fetch(`${BASE}/api/settings`)).json();
     assert.equal(saved.settings.ceiling_margin_mm, 2500, 'サーバーに保存された');
 
     await page.click('#openSettings');
-    await page.waitForSelector('#settings.show');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=ceil]');
     assert.equal(await input.inputValue(), '2500', '開き直すと反映されている');
-    await page.click('#stCancel').catch(async () => { await page.keyboard.press('Escape'); });
+    await page.click('#setBack').catch
+/* --- 21. camera_base_mm が 0 のとき目標の床からの値をそのまま使う -------------- */
+test('21 camera_base_mm が 0 のとき目標 500 を送ると target_mm 500 が届く', async (browser) => {
+  await postFake({height_mm: 100, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const saved0 = await (await fetch(`${BASE}/api/settings`)).json();
+  await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({...saved0.settings, camera_base_mm: 0})});
+  const tap = await tapUiMessages(browser);
+  const watcher = observeModule();
+  await watcher.opened;
+  try {
+    await tap.page.fill('#gotoTarget', '500');
+    await tap.page.click('#gotoGo');
+    const moved = await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.owner === 'ui', 3000, '目標へ動く');
+    assert.equal(moved.goto.target_mm, 500, 'camera_base_mm が 0 のとき 500 がそのまま届く（1800 に化けない）');
+  } finally {
+    watcher.close();
+    const back = await (await fetch(`${BASE}/api/settings`)).json();
+    await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...back.settings, camera_base_mm: 1800})});
+    await tap.cleanup();
+  }
+});
+
+(async () => { await page.keyboard.press('Escape'); });
 
     // 2000 mm の天井は、閾値 2500 なら近い（既定 500 なら通る）
     source = await openSource({status: 'MEASURED', mm: 2000, age_ms: 0});
-    await page.waitForFunction(() => document.getElementById('bCeil').textContent.includes('2000 mm'),
+    await page.waitForFunction(() => document.getElementById('stCeil').textContent.includes('使う'),
       null, {timeout: 3000});
     await pressUp(page);
     const stopped = await watcher.waitFor((s) => s.owner === 'ui' && s.reason === 'CEILING_NEAR',
@@ -737,7 +770,7 @@ test('9 測定機構の確認ダイアログ・原点の前の腕の警告（ren
     await waitDialog(true, '1 回目の #4e');
     const first = (await watcher.waitFor((s) => s.reason === 'ARM_LINK', 3000, '#4e')).arm.confirm;
     assert.ok(Number.isInteger(first));
-    assert.match(await page.evaluate(() => document.getElementById('stopbar').textContent), /測定機構と通信できない/);
+    assert.match(await page.evaluate(() => document.getElementById('band').textContent), /測定機構と通信できない/);
 
     // 通信が戻ると、答えなくてもダイアログが消える（confirm が null のとき残さない）
     arm.resume();
@@ -758,16 +791,16 @@ test('9 測定機構の確認ダイアログ・原点の前の腕の警告（ren
     // 原点の前の警告: 高さが読めず・通信できて・腕が出ている、の 3 つが揃ったときだけ
     arm.resume();
     await watcher.waitFor((s) => s.arm.link === true && s.arm.out === true, 3000, 'arm が戻る');
-    const note = () => page.evaluate(() => document.getElementById('armNote').textContent);
+    const note = () => page.evaluate(() => document.getElementById('band').textContent);
     await postFake({height_ok: true});
-    await page.waitForFunction(() => document.getElementById('armNote').textContent === '腕が出ています', null, {timeout: 3000});
+    await page.waitForFunction(() => document.getElementById('band').textContent.includes('腕が出ています'), null, {timeout: 3000});
     await postFake({height_ok: false});
-    await page.waitForFunction(() => document.getElementById('armNote').textContent.includes('下げる前'), null, {timeout: 3000});
+    await page.waitForFunction(() => document.getElementById('band').textContent.includes('下げる前'), null, {timeout: 3000});
     // 通信できない（link false）・腕が分からない（out null）では原点の前の警告にしない
     await postFake({arm: {link: false}});
-    await page.waitForFunction(() => !document.getElementById('armNote').textContent.includes('下げる前'), null, {timeout: 3000});
+    await page.waitForFunction(() => !document.getElementById('band').textContent.includes('下げる前'), null, {timeout: 3000});
     await postFake({arm: {link: true, out: null}});
-    await page.waitForFunction(() => document.getElementById('armNote').textContent === '', null, {timeout: 3000});
+    await page.waitForFunction(() => !document.getElementById('band').textContent.includes('腕が出ています'), null, {timeout: 3000});
     assert.equal(await note(), '', 'out が null で警告が出ている');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
@@ -781,6 +814,71 @@ test('9 測定機構の確認ダイアログ・原点の前の腕の警告（ren
     await tap.cleanup();
   }
 });
+
+/* --- 18. 床からの高さとトグル --------------------------------------------- */
+test('18 床からの高さを表示し、止まっているのに「停止する」は押せない', async (browser) => {
+  await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3000'), null, {timeout: 3000});
+    await page.fill('#gotoTarget', '2400');
+    await page.waitForFunction(() => document.getElementById('gotoStop').classList.contains('dis'), null, {timeout: 3000});
+    await page.waitForFunction(() => document.getElementById('gotoGo').classList.contains('can'), null, {timeout: 3000});
+    await page.fill('#gotoTarget', '3000');
+    await page.waitForFunction(() => document.getElementById('gotoGo').classList.contains('dis'), null, {timeout: 3000});
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    await cleanup();
+  }
+});
+
+/* --- 19. 下段の異常と札 ---------------------------------------------------- */
+test('19 平常は下段が空で、腕が出ていると下段に出る', async (browser) => {
+  await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3000'), null, {timeout: 3000});
+    assert.equal(await page.evaluate(() => document.getElementById('faultBox').textContent.includes('昇降部と切断')), false,
+      '平常で下段に異常が出ている');
+    assert.equal(await page.evaluate(() => document.getElementById('statePill').textContent), '');
+    await postFake({arm: {out: true}});
+    await page.waitForFunction(() => document.getElementById('faultBox').textContent.includes('腕が出ています'), null, {timeout: 3000});
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    await postFake({arm: {out: null}});
+    await cleanup();
+  }
+});
+
+/* --- 20. 設定の「高さ」区分 -------------------------------------------------- */
+test('20 下端でのカメラの高さを保存すると PUT に camera_base_mm が載る', async (browser) => {
+  await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    const puts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT') puts.push(request.postData());
+    });
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=height]');
+    await page.fill('#stBase', '2000');
+    await page.click('#saveBase');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
+    assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
+    assert.equal(JSON.parse(puts[0]).camera_base_mm, 2000, 'PUT に camera_base_mm: 2000 が載る');
+    await page.click('#setBack');
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3200'), null, {timeout: 3000});
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    const now = await (await fetch(`${BASE}/api/settings`)).json();
+    await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...now.settings, camera_base_mm: 1800})});
+    await cleanup();
+  }
+});
+
+(async () => { await page.keyboard.press('Escape'); });
 
 (async () => {
   const browser = await chromium.launch({

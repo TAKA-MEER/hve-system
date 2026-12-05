@@ -1,68 +1,32 @@
 // 使い方: node firmware/lift/web/tests/check_noscroll_lift.js <http://...>
-//   例: node firmware/lift/web/tests/check_noscroll_lift.js http://127.0.0.1:18080/
+//   例: node firmware/lift/web/tests/check_noscroll_lift.js http://127.0.0.1:18111/
 //   playwright が require できないときは PLAYWRIGHT_PATH=<.../node_modules/playwright> を付ける。
 //   ブラウザは既定で /usr/bin/google-chrome（CHROME_PATH で変更）。
 //
-// camera/web/tests/check_noscroll_web.js を昇降部の画面向けに作り直したもの。
-// 状態の作り方は POST /api/fake で偽物を操作する。
-// 17 の画面サイズ × 7 状態（通常・下端・設定画面・上部モジュール 3 つと腕・測定機構の確認ダイアログ・
-// 設定画面の上の確認ダイアログ・原点の前の腕の警告）で、
-// ページ・要素のスクロールと中身のはみ出し、操作部品の画面外・カード外・小さすぎを検出する。
+// spec の mockup/check_noscroll.js と同じ考え（DetailedDesign-ui-th.md §6）。
+// 画面は決まった大きさ（横長 1280×720・縦長 960×1280）で描いて拡大するので、端末の大きさは見ない。
+// 横長・縦長 × 操作の画面・測定機構の確認・設定（区分ごと）× いくつかの状態で、
+//   ・#app の中のスクロール・中身のはみ出し
+//   ・押す部品がカード（.card・.main・.secbody・.lcol・.rcol）の外へはみ出す
+//   ・押す部品が 56 論理 px より小さい
+//   を検出する。状態は偽の昇降部（POST /api/fake）で作る。
 const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
-const target = process.argv[2] || 'http://127.0.0.1:18080/';
+const target = process.argv[2] || 'http://127.0.0.1:18111/';
 const base = target.replace(/\/$/, '');
 
-const sizes = [
-  [360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [810, 1080], [1024, 1366],
-  [640, 360], [667, 375], [844, 390], [932, 430], [1024, 600], [1024, 768], [1280, 800],
-  [1366, 768], [1920, 1080], [2560, 1440],
+const ORIENTS = [
+  {name: 'land', viewport: {width: 1280, height: 720}},
+  {name: 'port', viewport: {width: 960, height: 1280}},
 ];
-
 const ARM_STOPPED = {attached: true, link: false, confirm: 12, out: null};
-// 状態は偽物 API（POST /api/fake）で作る。実装の画面は URL 引数では状態を切り替えない
-const states = [
-  {name: '通常', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: null}},
-  {name: '下端', fake: {height_mm: 0, bottom: true, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: null}},
-  {name: '設定画面', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: null}, settings: true},
-  // 上部モジュールを 3 つ繋ぎ（一覧が長くなる）、1 つが持ち主として長い busy_label を出し、腕が出ている
-  {name: '上部3つ・腕', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: {out: true}},
-    modules: [
-      {hello: {t: 'hello', name: 'hve-cam', role: 'control', operator: 'human', ceiling_sensor: true}},
-      {hello: {t: 'hello', name: 'viewer', role: 'observe', operator: 'auto', ceiling_sensor: false}},
-      {hello: {t: 'hello', name: 'ss', role: 'control', operator: 'auto', ceiling_sensor: false,
-        busy_label: '画像認識で操作中の長い表示'}, owner: true},
-    ]},
-  // 測定機構の確認ダイアログ（#4e。state.arm.confirm が番号のとき出る。スクロールさせない: spec §0.1）
-  {name: '確認ダイアログ', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: ARM_STOPPED},
-    dialog: true},
-  {name: '設定画面+確認ダイアログ', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: ARM_STOPPED},
-    settings: true, dialog: true},
-  // 原点の前（高さが読めない）に腕が出ている警告
-  {name: '原点の前の腕の警告', fake: {height_mm: 0, height_ok: false, bottom: false, ceiling: {status: 'MEASURED', mm: 2200},
-    arm: {attached: true, link: true, confirm: null, out: true}}},
+const STATES = [
+  {name: 'normal', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: null}},
+  {name: 'bottom', fake: {height_mm: 0, bottom: true, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: null}},
+  {name: 'meas', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: {out: true}}},
+  {name: 'arm', fake: {height_mm: 1200, bottom: false, height_ok: true, ceiling: {status: 'MEASURED', mm: 2200}, arm: ARM_STOPPED}, dialog: true},
+  {name: 'home', fake: {height_mm: 0, height_ok: false, bottom: false, ceiling: {status: 'MEASURED', mm: 2200}, arm: {attached: true, link: true, confirm: null, out: true}}},
 ];
-
-// 上部モジュールとして繋ぐ（画面の持ち主・一覧の表示を出す）。owner は stop の hold を送り続けて持ち主になる
-async function connectModules(modules) {
-  const sockets = [];
-  for (const m of modules) {
-    const ws = new WebSocket(`ws://${new URL(base).host}/ws/module`);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve);
-      ws.addEventListener('error', () => reject(new Error('/ws/module に繋げない')));
-    });
-    ws.send(JSON.stringify(m.hello));
-    if (m.owner) {
-      const hold = JSON.stringify({t: 'hold', press: 1, dir: 'stop', speed: 40});
-      ws.send(hold);
-      const timer = setInterval(() => ws.send(hold), 100);
-      ws.addEventListener('close', () => clearInterval(timer));
-    }
-    sockets.push(ws);
-  }
-  return sockets;
-}
 
 async function setFake(fake) {
   const response = await fetch(`${base}/api/fake`, {
@@ -70,82 +34,61 @@ async function setFake(fake) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(fake),
   });
-  if (!response.ok) throw new Error(`POST /api/fake が ${response.status}（偽物を作れない）`);
+  if (!response.ok) throw new Error(`POST /api/fake が ${response.status}`);
 }
 
-// モックアップの検査と同じ判定
-const MEASURE = () => {
-  const bad = [];
-  const de = document.documentElement;
-  if (de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1) {
-    bad.push(`page ${de.scrollWidth}x${de.scrollHeight}`);
-  }
-  for (const el of document.querySelectorAll('*')) {
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none') continue;
-    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX)
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-      bad.push('scrollable ' + (el.id || el.className));
-    }
-    // overflow:clip はスクロール領域にならない「意図した切り取り」なので対象外
-    if (cs.overflowX === 'clip' && cs.overflowY === 'clip') continue;
-    if (!['INPUT', 'HTML', 'BODY', 'SCRIPT', 'STYLE', 'HEAD'].includes(el.tagName)
-        && el.clientHeight > 0
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-      bad.push(`overflow ${el.tagName}.${el.id || el.className} ${el.scrollWidth}x${el.scrollHeight}>${el.clientWidth}x${el.clientHeight}`);
-    }
-  }
-  const must = [...document.querySelectorAll('.hold, input[type=range], #openSettings, .gotoBtn, #gHeight')]
-    .filter((el) => getComputedStyle(el).display !== 'none');
-  for (const overlay of document.querySelectorAll('.overlay.show')) {
-    must.push(...overlay.querySelectorAll('input, button'));
-  }
-  for (const el of must) {
-    const rc = el.getBoundingClientRect();
-    const name = el.id || el.dataset.dir || el.dataset.f || el.textContent.trim().slice(0, 8);
-    if (rc.top < -0.5 || rc.left < -0.5 || rc.bottom > innerHeight + 0.5 || rc.right > innerWidth + 0.5) {
-      bad.push('offscreen ' + name);
-    }
-    const box = el.closest('.card, .sheet');
-    if (box) {
-      const bc = box.getBoundingClientRect();
-      if (rc.bottom > bc.bottom + 0.5 || rc.right > bc.right + 0.5) bad.push('clipped ' + name);
-    }
-    if ((el.classList.contains('hold') || el.classList.contains('gotoBtn')) && (rc.height < 32 || rc.width < 32)) {
-      bad.push(`small ${name} ${rc.width | 0}x${rc.height | 0}`);
-    }
-  }
-  return bad;
-};
-
 (async () => {
-  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome'});
+  const browser = await chromium.launch({executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox']});
   let fail = 0;
   let n = 0;
-  for (const [w, h] of sizes) {
-    for (const state of states) {
-      // 設定画面を開いてから確認ダイアログを出す（ダイアログが先に出ると設定のボタンが押せない）
-      await setFake(state.settings && state.dialog ? {...state.fake, arm: null} : state.fake);
-      const sockets = await connectModules(state.modules || []);
-      const page = await browser.newPage({viewport: {width: w, height: h}});
+  const check = async (page, label) => {
+    n += 1;
+    await page.waitForTimeout(120);
+    const bad = await page.evaluate(() => {
+      const out = [];
+      const app = document.getElementById('app');
+      const k = app.getBoundingClientRect().width / app.offsetWidth;
+      for (const el of app.querySelectorAll('*')) {
+        const cs = getComputedStyle(el);
+        if (el.offsetParent === null && cs.position !== 'fixed') continue;
+        if (['svg', 'g', 'polygon', 'rect', 'text', 'circle', 'line', 'INPUT', 'OUTPUT'].includes(el.tagName)) continue;
+        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && el.scrollHeight > el.clientHeight + 1) out.push('scrollable ' + (el.id || el.className));
+        if (cs.overflow !== 'visible' && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1 && !el.closest('.osd')) out.push('overflow ' + (el.id || el.className) + ` ${el.scrollHeight}>${el.clientHeight}`);
+      }
+      // 測定機構の確認の窓はヘッダを覆わない（ヘッダの下だけ。§0.2）
+      const win = app.querySelector('.win.show');
+      if (win) { const wr = win.getBoundingClientRect(); const hdr = document.getElementById('hdr').getBoundingClientRect();
+        if (wr.top < hdr.bottom - 1) out.push('win covers header'); }
+      const boxes = [...app.querySelectorAll('.card, .main, .secbody, .lcol, .rcol, .seclist, #hdr')].filter(c => c.offsetParent !== null);
+      for (const x of app.querySelectorAll('button, input')) {
+        if (x.offsetParent === null || x.closest('.why')) continue;
+        const q = x.getBoundingClientRect();
+        const box = boxes.filter(c => c.contains(x)).pop();
+        if (box) { const r = box.getBoundingClientRect(); if (q.bottom > r.bottom + 1 || q.right > r.right + 1 || q.top < r.top - 1 || q.left < r.left - 1) out.push('outside ' + (x.id || x.textContent.trim().slice(0, 12))); }
+        const small = x.matches('input[type=range], input[type=checkbox], input[type=radio], .snapclose');
+        if (!small && q.height / k < 55.5) out.push(`small ${x.id || x.textContent.trim().slice(0, 12)} ${Math.round(q.height / k)}`);
+      }
+      return out;
+    });
+    if (bad.length) { fail++; console.log('NG', label, bad.slice(0, 8).join(' | ')); }
+  };
+
+  for (const orient of ORIENTS) {
+    for (const state of STATES) {
+      await setFake(state.dialog ? {...state.fake, arm: null} : state.fake);
+      const page = await browser.newPage({viewport: orient.viewport});
       await page.goto(base + '/');
-      // state が来て、表示が落ち着くまで待つ
-      await page.waitForFunction(() => document.getElementById('stHeight').textContent.trim() !== '—', null, {timeout: 5000});
-      if (state.settings) {
-        await page.click('#openSettings');
-        await page.waitForSelector('#settings.show');
+      await page.waitForFunction(() => document.getElementById('stPos').textContent.trim() !== '—', null, {timeout: 5000});
+      await check(page, `${orient.name} main ${state.name}`);
+      // 設定の区分ごと。確認ダイアログが出ていると設定のボタンが押せないので、
+      // 設定の区分は先に測り、確認はあとに上から測る
+      await page.click('#openSettings');
+      for (const sec of ['speed', 'ceil', 'height', 'conn']) {
+        await page.click(`#secList [data-sec=${sec}]`);
+        await check(page, `${orient.name} settings ${sec} ${state.name}`);
       }
-      if (state.settings && state.dialog) await setFake({arm: state.fake.arm});
-      if (state.dialog) await page.waitForSelector('#armConfirm.show', {timeout: 5000});
-      await page.waitForTimeout(120);
-      const bad = await page.evaluate(MEASURE);
-      n += 1;
-      if (bad.length) {
-        fail += 1;
-        console.log(`NG ${w}x${h} ${state.name}: ${[...new Set(bad)].join(', ')}`);
-      }
+      if (state.dialog) { await page.click('#setBack'); await setFake(state.fake); await page.waitForSelector('#armConfirm.show', {timeout: 5000}); await check(page, `${orient.name} main ${state.name} dialog`); }
       await page.close();
-      for (const ws of sockets) ws.close();
     }
   }
   console.log(`${n - fail}/${n} OK`);
