@@ -1,10 +1,16 @@
 /* ============================================================
-   設定画面（index.html の中に出る別画面。names §1）
-   spec Spec-ui.md §2。上昇・下降・ピッチ・ヨーの 4 項目について
-   下限・上限・初期値と、モータへの出力の上限（昇降部へ中継。自分では保存しない）を
-   PUT /api/settings で機器（カメラ部）に保存する。
+   設定の画面（画面の切り替えは app.js が行い、このファイルは中身を受け持つ）
+   spec Spec-ui.md §2。区分ごとに保存する:
+   - 速度（#stBody。4 項目の下限・上限・初期値とモータへの出力の上限）→ #saveSpeed
+   - 天井（#stStandalone・#stMargin）→ #saveCeil
+   - ヨーの原点取りのセンサ（#ylOn・#ylOff）→ #ylSave（PUT /api/yaw_line）
+   - カメラの操作（#ctlStick・#ctlPad・#pitchInvert。端末ごと。localStorage。すぐ効く）
+   - 高さ（#stBase）→ #saveBase
+   速度・天井・高さはサーバー（PUT /api/settings）の取り決め（4 軸と motor_max_pct を必須とする）により、
+   現在の値に変えたものを重ねてまとめて送る。
 
-   DOM に触れない部分は validateSettingsDraft() と settingsErrorText() に分ける
+   DOM に触れない部分は validateSettingsDraft()・validateCeilingDraft()・validateBaseDraft()・
+   validateYawLineDraft()・settingsErrorText() に分ける
    （camera/web/tests/web.test.js から Node の組み込みの試験で確かめる）。
    保存できたときは `hve_settings_saved` を document に流す。スライダーの
    更新などは app.js が見る側（app.js はこの画面を読み書きしない）。
@@ -32,7 +38,13 @@ const SETTING_CEILING = {key: 'ceiling_standalone', name: '単体の操作でも
 const SETTING_CEILING_MARGIN = {
   key: 'ceiling_margin_mm', name: '天井の閾値', unit: 'mm', abs_low: 150, abs_high: 3000, step: 1,
 };
-const CEILING_UNSUPPORTED_TEXT = '昇降部が対応していません';
+/* 下端でのカメラの高さ（床から）[mm]（spec Spec-ui.md §2・ui-th §4。昇降部が持つ）。
+   昇降部が対応していない（GET に無い）ときは欄を無効にし、PUT にも載せない。
+   画面は 1800 で表示し、「昇降部から取れない」と出す */
+const SETTING_BASE = {
+  key: 'camera_base_mm', name: '下端でのカメラの高さ', unit: 'mm', abs_low: 0, abs_high: 5000, step: 1,
+};
+const CAMERA_BASE_DEFAULT = 1800;
 /* ヨーの原点取りのセンサのしきい値（spec Spec-ui.md §2.4。カメラモジュールが持ち、昇降部と別に保存する）
    白とみなす値 `on_raw`・白でないとみなす値 `off_raw`。0〜1023 の整数で同じ値は不可。
    `on > off` なら「白で値が上がる」、逆なら下がるセンサとして扱う（UNO 側が向きを決める）。 */
@@ -43,6 +55,7 @@ const SETTING_YAW_LINE = {
 };
 /* 設定画面の添え書き（spec §2.1 の「モータの定格電圧 ÷ 電源電圧」） */
 const MOTOR_NOTE = 'モータの定格電圧 ÷ 電源電圧（12 V のモータを 24 V で回すなら 50）';
+const CEILING_UNSUPPORTED_TEXT = '昇降部が対応していません';
 
 /* 画面に出している下書き。閉じる操作では元に戻さない（保存しない） */
 let settings_draft = null;
@@ -51,7 +64,7 @@ let yaw_line_draft = null;
 let yaw_line_saved = null;
 
 /**
- * 設定の検証。`min ≦ init ≦ max` と絶対的な範囲を見る（protocol §3）。
+ * 設定の検証（速度の 4 項目と上限）。`min ≦ init ≦ max` と絶対的な範囲を見る（protocol §3）。
  * 昇降の 2 軸は整数 [mm/s]（刻み 1）でないと落とす。
  * モータへの出力の上限は 10〜100 の整数で、欠けても通さない（protocol §3）。
  * @param {object} draft 4 項目の {min, max, init} とモータへの出力の上限の 1 値
@@ -113,13 +126,20 @@ function validateSettingsDraft(draft) {
       text: `${SETTING_MOTOR.name}: ${SETTING_MOTOR.abs_low}〜${SETTING_MOTOR.abs_high} ${SETTING_MOTOR.unit} の整数にしてください`,
     });
   }
-  // 単体の操作でも天井で止めるか（無くてもよい。あれば真偽値）
-  const standalone = draft[SETTING_CEILING.key];
+  return {ok: errors.length === 0, errors};
+}
+
+/**
+ * 天井の区分の検証（`ceiling_standalone`・`ceiling_margin_mm`。どちらも欠けてもよい）。
+ * 欠けたものは昇降部が対応していない欄として扱い、PUT にも載せない。
+ */
+function validateCeilingDraft(draft) {
+  const errors = [];
+  const standalone = draft ? draft[SETTING_CEILING.key] : undefined;
   if (standalone !== undefined && typeof standalone !== 'boolean') {
     errors.push({key: SETTING_CEILING.key, text: `${SETTING_CEILING.name}: 入り切りにしてください`});
   }
-  // 天井の閾値（無くてもよい。あれば 150〜3000 の整数。小数・文字列・真偽値は不可）
-  const margin = draft[SETTING_CEILING_MARGIN.key];
+  const margin = draft ? draft[SETTING_CEILING_MARGIN.key] : undefined;
   if (margin !== undefined) {
     const marginValue = Number(margin);
     const m = SETTING_CEILING_MARGIN;
@@ -132,6 +152,23 @@ function validateSettingsDraft(draft) {
     }
   }
   return {ok: errors.length === 0, errors};
+}
+
+/** 下端でのカメラの高さの検証（0〜5000 の整数。欠けてもよい） */
+function validateBaseDraft(value) {
+  const b = SETTING_BASE;
+  if (value === undefined) return {ok: true, errors: []};
+  const num = Number(value);
+  if (value === '' || value === null || typeof value === 'boolean' || !isFinite(num)) {
+    return {ok: false, errors: [{key: b.key, text: `${b.name}: 数値を入れてください`}]};
+  }
+  if (!Number.isInteger(num)) {
+    return {ok: false, errors: [{key: b.key, text: `${b.name}: 整数にしてください`}]};
+  }
+  if (num < b.abs_low || num > b.abs_high) {
+    return {ok: false, errors: [{key: b.key, text: `${b.name}: ${b.abs_low}〜${b.abs_high} ${b.unit} の整数にしてください`}]};
+  }
+  return {ok: true, errors: []};
 }
 
 /**
@@ -214,76 +251,37 @@ function yawLineWhiteText(yawLine) {
 
 /* --- DOM --------------------------------------------------------------- */
 
-/* 検証の結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
-function validateSettingsInputs() {
-  const {errors} = validateSettingsDraft(settings_draft);
-  const badKeys = {};
-  for (const error of errors) badKeys[error.key] = true;
-
-  for (const axis of SETTING_AXES) {
-    const row = document.querySelector(`#stBody tr[data-key="${axis.key}"]`);
-    if (!row) continue;
-    const bad = !!badKeys[axis.key];
-    row.querySelectorAll('input').forEach((input) => {
-      input.classList.toggle('bad', bad);
-    });
-  }
-  document.getElementById('stErr').textContent = settingsErrorText(errors);
-  document.getElementById('stSave').disabled = errors.length > 0;
-  return errors.length === 0;
+/* 現在の設定（GET /api/settings の結果。app.js が持つ）を取得する。 */
+function currentSettings() {
+  return typeof current_settings !== 'undefined' ? current_settings : null;
 }
 
-/* 仮値で動作中のパラメータ（state.provisional）の説明文。読み取り専用。 */
-function provisionalText(names) {
-  const body = names && names.length ? names.join(' / ') : 'なし';
-  return `仮値で動作中（実測で確定するまで。ここでは変えられない）: ${body}`;
-}
-
-/* 「単体の操作でも天井で止める」の行。対応していない昇降部では無効にして理由を出す */
-function standaloneRowHtml() {
-  const supported = typeof settings_draft[SETTING_CEILING.key] === 'boolean';
-  const state = supported
-    ? (settings_draft[SETTING_CEILING.key] ? ' checked' : '')
-    : ' disabled';
-  const note = supported ? '' : `（${CEILING_UNSUPPORTED_TEXT}）`;
-  return `<tr data-key="${SETTING_CEILING.key}"><td colspan="5" class="wrapcell stwide">` +
-    `<label><input type="checkbox" data-axis="${SETTING_CEILING.key}"${state}>` +
-    `${SETTING_CEILING.name}${note}</label></td></tr>`;
-}
-
-/* 「天井の閾値」の行。対応していない昇降部では無効にして理由を出す（1 行に収める） */
-function ceilingMarginRowHtml() {
-  const m = SETTING_CEILING_MARGIN;
-  const value = settings_draft[m.key];
-  const supported = value !== undefined;
-  const attrs = supported
-    ? ` value="${value}" min="${m.abs_low}" max="${m.abs_high}" step="${m.step}"`
-    : ` disabled placeholder="${CEILING_UNSUPPORTED_TEXT}"`;
-  return `<tr data-key="${m.key}"><td class="wrapcell">${m.name}</td>` +
-    `<td colspan="3"><input type="number" inputmode="numeric" data-axis="${m.key}"${attrs}></td>` +
-    `<td>${m.unit}</td></tr>`;
-}
-
-/* 設定画面を開く。現在の設定を下書きにしてから出す。 */
-function openSettingsOverlay(settings, provisional) {
+/* 設定を下書きに起こす（速度・上限・天井・高さ） */
+function initDraft(settings) {
   settings_draft = {};
+  const src = settings || {};
   for (const axis of SETTING_AXES) {
-    const current = settings[axis.key] || {};
+    const current = src[axis.key] || {};
     settings_draft[axis.key] = {
       min: current.min === undefined ? '' : current.min,
       max: current.max === undefined ? '' : current.max,
       init: current.init === undefined ? '' : current.init,
     };
   }
-  const motorCurrent = (settings || {})[SETTING_MOTOR.key];
+  const motorCurrent = src[SETTING_MOTOR.key];
   settings_draft[SETTING_MOTOR.key] = motorCurrent === undefined ? '' : motorCurrent;
-  // 昇降部が対応していなければ `undefined` のまま（欄を無効にし、PUT に載せない）
-  const standaloneCurrent = (settings || {})[SETTING_CEILING.key];
+  const standaloneCurrent = src[SETTING_CEILING.key];
   if (typeof standaloneCurrent === 'boolean') settings_draft[SETTING_CEILING.key] = standaloneCurrent;
-  const marginCurrent = (settings || {})[SETTING_CEILING_MARGIN.key];
+  const marginCurrent = src[SETTING_CEILING_MARGIN.key];
   if (typeof marginCurrent === 'number') settings_draft[SETTING_CEILING_MARGIN.key] = marginCurrent;
+  const baseCurrent = src[SETTING_BASE.key];
+  if (typeof baseCurrent === 'number') settings_draft[SETTING_BASE.key] = baseCurrent;
+}
 
+/* 速度の区分の行（4 項目とモータへの出力の上限）を作る */
+function buildSpeedTable() {
   const body = document.getElementById('stBody');
+  if (!body) return;
   body.innerHTML = SETTING_AXES.map((axis) => {
     const cells = ['min', 'max', 'init']
       .map(
@@ -296,65 +294,130 @@ function openSettingsOverlay(settings, provisional) {
   }).join('') +
     `<tr data-key="${SETTING_MOTOR.key}"><td class="wrapcell">${SETTING_MOTOR.name}</td>` +
     `<td colspan="3"><input type="number" inputmode="decimal" data-axis="${SETTING_MOTOR.key}"` +
-    ` value="${settings_draft[SETTING_MOTOR.key]}"></td><td>${SETTING_MOTOR.unit}</td></tr>` +
-    standaloneRowHtml() +
-    ceilingMarginRowHtml();
-
+    ` value="${settings_draft[SETTING_MOTOR.key]}"></td><td>${SETTING_MOTOR.unit}</td></tr>`;
   body.querySelectorAll('input').forEach((input) => {
-    if (input.dataset.axis === SETTING_CEILING.key) {
-      input.addEventListener('change', () => {
-        settings_draft[SETTING_CEILING.key] = input.checked;
-        validateSettingsInputs();
-      });
-      return;
-    }
     input.addEventListener('input', () => {
       if (input.dataset.axis === SETTING_MOTOR.key) {
         settings_draft[SETTING_MOTOR.key] = input.value;
-      } else if (input.dataset.axis === SETTING_CEILING_MARGIN.key) {
-        settings_draft[SETTING_CEILING_MARGIN.key] = input.value;
       } else {
         settings_draft[input.dataset.axis][input.dataset.f] = input.value;
       }
-      validateSettingsInputs();
+      validateSpeedInputs();
     });
   });
+}
 
-  document.getElementById('stProv').textContent = provisionalText(provisional);
-  // 仮値で動いているものが無ければ説明の帯は出さない（spec §2）
-  document.getElementById('stProv').style.display = provisional && provisional.length ? '' : 'none';
-  validateSettingsInputs();
+/* 速度の区分の検証結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
+function validateSpeedInputs() {
+  const {errors} = validateSettingsDraft(settings_draft);
+  const badKeys = {};
+  for (const error of errors) badKeys[error.key] = true;
+
+  for (const axis of SETTING_AXES) {
+    const row = document.querySelector(`#stBody tr[data-key="${axis.key}"]`);
+    if (!row) continue;
+    const bad = !!badKeys[axis.key];
+    row.querySelectorAll('input').forEach((input) => {
+      input.classList.toggle('bad', bad);
+    });
+  }
+  const motorRow = document.querySelector(`#stBody tr[data-key="${SETTING_MOTOR.key}"]`);
+  if (motorRow) {
+    motorRow.querySelectorAll('input').forEach((input) => {
+      input.classList.toggle('bad', !!badKeys[SETTING_MOTOR.key]);
+    });
+  }
+  document.getElementById('stErr').textContent = settingsErrorText(errors);
+  document.getElementById('saveSpeed').disabled = errors.length > 0;
+  return errors.length === 0;
+}
+
+/* 天井の区分の検証結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
+function validateCeilInputs() {
+  const {errors} = validateCeilingDraft(settings_draft);
+  const badKeys = {};
+  for (const error of errors) badKeys[error.key] = true;
+  const marginInput = document.getElementById('stMargin');
+  if (marginInput) marginInput.classList.toggle('bad', !!badKeys[SETTING_CEILING_MARGIN.key]);
+  const err = document.getElementById('stErr');
+  if (err) err.textContent = settingsErrorText(errors);
+  const save = document.getElementById('saveCeil');
+  if (save) save.disabled = errors.length > 0;
+  return errors.length === 0;
+}
+
+/* 高さの区分の検証結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
+function validateBaseInputs() {
+  const {errors} = validateBaseDraft(settings_draft ? settings_draft[SETTING_BASE.key] : undefined);
+  const input = document.getElementById('stBase');
+  if (input) input.classList.toggle('bad', errors.length > 0);
+  const err = document.getElementById('stErr');
+  if (err) err.textContent = settingsErrorText(errors);
+  const save = document.getElementById('saveBase');
+  if (save) save.disabled = errors.length > 0;
+  return errors.length === 0;
+}
+
+/* 仮値で動作中のパラメータ（state.provisional）の説明文。読み取り専用。 */
+function provisionalText(names) {
+  const body = names && names.length ? names.join(' / ') : 'なし';
+  return `仮値で動作中（実測で確定するまで。ここでは変えられない）: ${body}`;
+}
+
+/* 設定が読めたときに呼ばれる（app.js の loadSettings から）。下書きと各区分の欄を現在の値にする */
+function onSettingsLoaded(settings) {
+  initDraft(settings);
+  buildSpeedTable();
+  const standalone = document.getElementById('stStandalone');
+  const standaloneSupported = settings_draft[SETTING_CEILING.key] !== undefined;
+  if (standalone) {
+    standalone.checked = standaloneSupported ? settings_draft[SETTING_CEILING.key] : false;
+    standalone.disabled = !standaloneSupported;
+  }
+  const margin = document.getElementById('stMargin');
+  const marginSupported = settings_draft[SETTING_CEILING_MARGIN.key] !== undefined;
+  if (margin) {
+    margin.value = marginSupported ? String(settings_draft[SETTING_CEILING_MARGIN.key]) : '';
+    margin.disabled = !marginSupported;
+    if (!marginSupported) margin.placeholder = CEILING_UNSUPPORTED_TEXT;
+  }
+  const ceilNote = document.getElementById('stCeilNote');
+  if (ceilNote) {
+    ceilNote.textContent = standaloneSupported || marginSupported ? '' : CEILING_UNSUPPORTED_TEXT;
+  }
+  // 高さ（下端でのカメラの高さ）。取れないときは 1800 で表示し、「昇降部から取れない」と出す
+  const baseInput = document.getElementById('stBase');
+  const baseSupported = settings_draft[SETTING_BASE.key] !== undefined;
+  if (baseInput) {
+    baseInput.value = baseSupported ? String(settings_draft[SETTING_BASE.key]) : String(CAMERA_BASE_DEFAULT);
+    baseInput.disabled = !baseSupported;
+  }
+  const baseNote = document.getElementById('stBaseNote');
+  if (baseNote) baseNote.textContent = baseSupported ? '' : '昇降部から取れない';
+  validateSpeedInputs();
+  validateCeilInputs();
+  validateBaseInputs();
+}
+
+/* 設定画面を開く（画面の切り替えは app.js が行う） */
+function showSettingsScreen() {
+  const settings = currentSettings();
+  if (settings) onSettingsLoaded(settings);
   // ヨーの原点取りのセンサの欄（開いたときに GET で入れる）
   const ylOn = document.getElementById('ylOn');
   const ylOff = document.getElementById('ylOff');
   if (ylOn && ylOff) {
-    if (!ylOn.dataset.bound) {
-      ylOn.dataset.bound = '1';
-      ylOff.dataset.bound = '1';
-      ylOn.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.on_raw = ylOn.value; validateYawLineInputs(); });
-      ylOff.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.off_raw = ylOff.value; validateYawLineInputs(); });
-      const ylSave = document.getElementById('ylSave');
-      if (ylSave && !ylSave.dataset.bound) {
-        ylSave.dataset.bound = '1';
-        ylSave.addEventListener('click', saveYawLineOverlay);
-      }
-    }
     yaw_line_draft = {on_raw: ylOn.value, off_raw: ylOff.value};
     validateYawLineInputs();
     loadYawLine();
   }
-  document.getElementById('settings').classList.add('show');
-}
-
-function closeSettingsOverlay() {
-  document.getElementById('settings').classList.remove('show');
+  if (typeof syncCtlInputs === 'function') syncCtlInputs();
 }
 
 /**
  * 下書きから `PUT /api/settings` の本文を作る。
- * `ceiling_standalone` は昇降部が対応している（下書きが真偽値を持つ）ときだけ載せる
+ * `ceiling_standalone`・`ceiling_margin_mm`・`camera_base_mm` は下書きが値を持つときだけ載せる
  * （対応していない昇降部へ送らない。昇降部は無ければ今の値を保つ）。
- * `ceiling_margin_mm` も同じく、下書きに値があるときだけ載せる。
  */
 function buildSettingsPayload(draft) {
   const payload = {};
@@ -373,17 +436,15 @@ function buildSettingsPayload(draft) {
   if (draft[SETTING_CEILING_MARGIN.key] !== undefined) {
     payload[SETTING_CEILING_MARGIN.key] = Number(draft[SETTING_CEILING_MARGIN.key]);
   }
+  if (draft[SETTING_BASE.key] !== undefined) {
+    payload[SETTING_BASE.key] = Number(draft[SETTING_BASE.key]);
+  }
   return payload;
 }
 
 /* 保存する。検証に通らなければ PUT を送らない。400 のときはサーバーの理由をそのまま出す。 */
-async function saveSettingsOverlay() {
-  if (!validateSettingsInputs()) return;
-
-  const payload = buildSettingsPayload(settings_draft);
-
-  const save = document.getElementById('stSave');
-  save.disabled = true;
+async function putSettingsPayload(payload, saveButton) {
+  saveButton.disabled = true;
   try {
     const response = await fetch('/api/settings', {
       method: 'PUT',
@@ -391,33 +452,63 @@ async function saveSettingsOverlay() {
       body: JSON.stringify(payload),
     });
     if (response.status === 400) {
-      // サーバーの検証（protocol §3）の理由をそのまま出す。**保存しない**
       const body = await response.json().catch(() => ({}));
       const reasons = Array.isArray(body.errors) ? body.errors : [];
       document.getElementById('stErr').textContent = reasons.length
         ? reasons.join(' / ')
         : '保存できません（理由が分かりませんでした）';
-      return;
+      return false;
     }
     if (response.status === 503) {
-      // 昇降の設定は昇降部へ中継する。繋がらないときはカメラ部も保存しない（protocol §4）
       document.getElementById('stErr').textContent = '昇降部に繋がらないため保存できません（何も保存していません）';
-      return;
+      return false;
     }
     if (!response.ok) {
       document.getElementById('stErr').textContent = '保存できません（サーバーのエラー）';
-      return;
+      return false;
     }
-
-    closeSettingsOverlay();
-    // スライダーの更新などは app.js が見る（この画面は app.js の内部 state を知らない）
-    document.dispatchEvent(new CustomEvent('hve_settings_saved', {detail: payload}));
+    const body = await response.json().catch(() => ({}));
+    const saved = body.settings || payload;
+    document.dispatchEvent(new CustomEvent('hve_settings_saved', {detail: saved}));
     const toast = document.getElementById('toast');
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 1500);
+    if (toast) {
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1500);
+    }
+    return true;
   } finally {
-    save.disabled = false;
+    saveButton.disabled = false;
+    validateSpeedInputs();
+    validateCeilInputs();
+    validateBaseInputs();
   }
+}
+
+/* 速度の区分の保存（4 項目とモータへの出力の上限。今の設定に重ねて送る） */
+async function saveSpeedPane() {
+  if (!validateSpeedInputs()) return;
+  const base = currentSettings() || {};
+  const draft = Object.assign({}, base, settings_draft);
+  const payload = buildSettingsPayload(draft);
+  await putSettingsPayload(payload, document.getElementById('saveSpeed'));
+}
+
+/* 天井の区分の保存（今の設定に重ねて送る） */
+async function saveCeilPane() {
+  if (!validateCeilInputs()) return;
+  const base = currentSettings() || {};
+  const draft = Object.assign({}, base, settings_draft);
+  const payload = buildSettingsPayload(draft);
+  await putSettingsPayload(payload, document.getElementById('saveCeil'));
+}
+
+/* 高さの区分の保存（今の設定に重ねて送る） */
+async function saveBasePane() {
+  if (!validateBaseInputs()) return;
+  const base = currentSettings() || {};
+  const draft = Object.assign({}, base, settings_draft);
+  const payload = buildSettingsPayload(draft);
+  await putSettingsPayload(payload, document.getElementById('saveBase'));
 }
 
 /* --- ヨーの原点取りのセンサの欄の DOM --- */
@@ -509,11 +600,92 @@ async function saveYawLineOverlay() {
   }
 }
 
-if (typeof document !== 'undefined') {
-  document.getElementById('stCancel').addEventListener('click', closeSettingsOverlay);
-  document.getElementById('stSave').addEventListener('click', saveSettingsOverlay);
+/* --- カメラの操作（端末ごと。localStorage。すぐ効く） --- */
+
+/** 設定の「カメラの操作」区分の欄を、端末の設定の今の値に合わせる */
+function syncCtlInputs() {
+  const stick = document.getElementById('ctlStick');
+  const pad = document.getElementById('ctlPad');
+  const invert = document.getElementById('pitchInvert');
+  if (stick) stick.checked = cam_control !== 'pad';
+  if (pad) pad.checked = cam_control === 'pad';
+  if (invert) invert.checked = pitch_invert === true;
 }
 
+/* --- 端末と接続の区分（state から常に更新） --- */
+
+function updateConnPane(state) {
+  const lift = state && state.lift ? state.lift : {};
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('cnClients', state ? `${state.clients} 台` : '—');
+  const ui = Number(lift.ui_clients);
+  set('cnLiftUi', isFinite(ui) ? `${ui} 台` : '—');
+  set('cnOwner', ownerText(lift.owner, lift.owner_name, state ? state.modules : []));
+  set('cnLiftIp', lift.lift_ip ? String(lift.lift_ip) : '—');
+  const prov = state && state.provisional && state.provisional.length ? provisionalText(state.provisional) : 'なし';
+  set('stProv', prov);
+  // 単体の操作で天井を使わない理由（spec §2.2）を天井の区分に常に出す
+  const reason = standaloneCeilingText(lift);
+  const note = document.getElementById('stCeilNote');
+  if (note) note.textContent = reason ? reason.text : (lift.owner === 'ui' || lift.owner === 'button' ? '単体の操作でも天井で止めます' : '');
+}
+
+/* --- 設定画面の組み立て（画面の切り替えは app.js が行う） --- */
+
+function initSettingsScreen() {
+  // 区分の切り替え
+  document.querySelectorAll('#secList button[data-sec]').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#secList button[data-sec]').forEach((x) => x.classList.toggle('on', x === button));
+      document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('show', p.dataset.pane === button.dataset.sec));
+    });
+  });
+  document.getElementById('saveSpeed').addEventListener('click', saveSpeedPane);
+  document.getElementById('saveCeil').addEventListener('click', saveCeilPane);
+  document.getElementById('saveBase').addEventListener('click', saveBasePane);
+
+  const standalone = document.getElementById('stStandalone');
+  if (standalone) {
+    standalone.addEventListener('change', () => {
+      if (settings_draft) settings_draft[SETTING_CEILING.key] = standalone.checked;
+      validateCeilInputs();
+    });
+  }
+  const margin = document.getElementById('stMargin');
+  if (margin) {
+    margin.addEventListener('input', () => {
+      if (settings_draft) settings_draft[SETTING_CEILING_MARGIN.key] = margin.value;
+      validateCeilInputs();
+    });
+  }
+  const base = document.getElementById('stBase');
+  if (base) {
+    base.addEventListener('input', () => {
+      if (settings_draft) settings_draft[SETTING_BASE.key] = base.value;
+      validateBaseInputs();
+    });
+  }
+
+  // カメラの操作（端末ごと。保存ボタンは無い。すぐ効く）
+  const stick = document.getElementById('ctlStick');
+  const pad = document.getElementById('ctlPad');
+  const invert = document.getElementById('pitchInvert');
+  if (stick) stick.addEventListener('change', () => { if (typeof setCamControl === 'function') setCamControl('stick'); });
+  if (pad) pad.addEventListener('change', () => { if (typeof setCamControl === 'function') setCamControl('pad'); });
+  if (invert) invert.addEventListener('change', () => { if (typeof setPitchInvert === 'function') setPitchInvert(invert.checked); });
+
+  // ヨーの原点取りのセンサの欄
+  const ylOn = document.getElementById('ylOn');
+  const ylOff = document.getElementById('ylOff');
+  if (ylOn && ylOff) {
+    ylOn.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.on_raw = ylOn.value; validateYawLineInputs(); });
+    ylOff.addEventListener('input', () => { yaw_line_draft = yaw_line_draft || {}; yaw_line_draft.off_raw = ylOff.value; validateYawLineInputs(); });
+    document.getElementById('ylSave').addEventListener('click', saveYawLineOverlay);
+  }
+}
+
+if (typeof document !== 'undefined') initSettingsScreen();
+
 if (typeof module === 'object' && module !== null) {
-  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_YAW_LINE, MOTOR_NOTE, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText};
+  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_BASE, SETTING_YAW_LINE, MOTOR_NOTE, CAMERA_BASE_DEFAULT, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateCeilingDraft, validateBaseDraft, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText, provisionalText, updateConnPane, syncCtlInputs, onSettingsLoaded, showSettingsScreen};
 }

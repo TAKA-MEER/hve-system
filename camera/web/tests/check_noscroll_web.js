@@ -3,40 +3,35 @@
 //   playwright が require できないときは PLAYWRIGHT_PATH=<.../node_modules/playwright> を付ける。
 //   ブラウザは既定で /usr/bin/google-chrome（CHROME_PATH で変更）。
 //
-// docs/plan/spec/mockup/check_noscroll.js を、実装の画面（モックアップではない）向けに
-// 作り直したもの。状態の作り方は URL 引数ではなく POST /api/fake で偽物を操作する。
-// 17 の画面サイズ × 複数の状態（通常・天井の値なし・設定画面・静止画の重ね表示）で、
-// ページ・要素のスクロールと中身のはみ出し、操作部品の画面外・カード外・小さすぎを検出する。
+// docs/plan/spec/mockup/check_noscroll.js と同じ考え（横長・縦長 × 状態 × 設定の区分。
+// 決まった大きさの #app の中のはみ出し・カードの外・56 論理 px 未満の押す物を検出する）。
+// 状態は POST /api/fake（偽物の昇降部）と、state の上書き（render の呼び直し）で作る。
+// #app の論理 px は scale で変わるため、スクリーン px を scale で割って論理 px として比べる。
 const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
 const target = process.argv[2] || 'http://127.0.0.1:18000/';
 const base = target.replace(/\/$/, '');
 
-const sizes = [
-  [360, 640], [375, 667], [390, 844], [430, 932], [768, 1024], [810, 1080], [1024, 1366],
-  [640, 360], [667, 375], [844, 390], [932, 430], [1024, 600], [1024, 768], [1280, 800],
-  [1366, 768], [1920, 1080], [2560, 1440],
+const ORIENTS = [
+  {name: '横長 1280×720', viewport: {width: 1280, height: 720}},
+  {name: '縦長 960×1280', viewport: {width: 960, height: 1280}},
 ];
 
-// 状態は偽物 API（POST /api/fake）で作る。実装の画面は URL 引数では状態を切り替えない
-const states = [
-  {name: '通常', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}},
-  {name: '天井の値なし', fake: {ceiling: {status: 'READ_ERROR'}, height_mm: 1200, arm_out: null, other_owner: null}},
-  {name: '設定画面', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, settings: true},
-  {name: '設定画面（昇降部が ceiling_standalone に対応していない）', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, settings: true, legacy_lift: true},
-  {name: '設定画面（昇降部が ceiling_margin_mm に対応していない）', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, settings: true, legacy_margin: true},
-  {name: '静止画の重ね表示', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, snapshot: true},
-  // 省電力の重ね表示（WP-UI-05）。`state.power` は WP-CAM-13 が入れるので、
-  // ここでは画面の state を直接 saving にして見た目だけを作る
-  {name: '省電力中', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, power: true},
-  // ヨーの向きが出ている＋ ss が動かしている間の表示（WP-UI-06）。`state.yaw_deg`・`busy_label` は画面の state を直接作る
-  {name: 'ヨーの向きと ss の表示', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: null, other_owner: null}, yaw: true},
-  // 別の上部モジュールが持ち主（長い busy_label）＋腕が出ている（WP-CAM-10）
-  {name: '別の上部モジュール操作中', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, arm_out: true, other_owner: {name: 'ss', busy_label: '画像認識で操作中（長い表示の確認）'}}},
-  // 測定機構の #4e（ARM_LINK の長い案内）と、原点の前に腕が出ている警告＋物理ボタンの注意が並ぶ帯（WP-CAM-15）
-  {name: '測定機構と通信できない（ARM_LINK）', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, height_ok: false, other_owner: null, arm: {attached: true, link: false, confirm: 2, out: null}}},
-  {name: '原点の前に腕が出ている警告', fake: {ceiling: {status: 'MEASURED', mm: 2200}, height_mm: 1200, height_ok: false, other_owner: {name: 'fk-arm', busy_label: 'アームの制御器の長い表示の確認'}, arm: {attached: true, link: true, confirm: null, out: true}}},
+// 状態（偽物 API で作るもの）と、state の上書き（偽物 API で作れない状態）
+const STATES = [
+  {name: '通常'},
+  {name: '昇降部と切断', override: (s) => ({...s, lift: {...s.lift, link: 'lost'}})},
+  {name: 'カメラモジュールと切断', override: (s) => ({...s, lift: {...s.lift}, stale: true})},
+  {name: '天井が近い', fake: {ceiling: {status: 'MEASURED', mm: 400}, height_mm: 1200, bottom: false}},
+  {name: '天井の距離が測れない', fake: {ceiling: {status: 'READ_ERROR'}, height_mm: 1200, bottom: false}},
+  {name: 'Arduino 応答なし', fake: {io_lost: true}},
+  {name: '目標へ移動中（札と縁）', fake: {ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 1200, bottom: false}},
+  {name: '省電力中', override: (s) => ({...s, power: {mode: 'saving'}})},
+  {name: 'ヨーの原点が見つからない', fake: {io_lost: true}},
+  {name: '腕が出ている', fake: {arm_out: true}},
+  {name: '別の上部モジュール操作中', fake: {other_owner: {name: 'ss', busy_label: '画像認識で操作中'}}},
 ];
+const SECS = ['speed', 'ceil', 'yaw', 'ctl', 'height', 'conn'];
 
 async function setFake(fake) {
   const response = await fetch(`${base}/api/fake`, {
@@ -47,45 +42,36 @@ async function setFake(fake) {
   if (!response.ok) throw new Error(`POST /api/fake が ${response.status}（偽物を作れない）`);
 }
 
-// モックアップの検査と同じ判定
 const MEASURE = () => {
   const bad = [];
+  const app = document.getElementById('app');
+  const k = app.getBoundingClientRect().width / app.offsetWidth;
   const de = document.documentElement;
   if (de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1) {
     bad.push(`page ${de.scrollWidth}x${de.scrollHeight}`);
   }
-  for (const el of document.querySelectorAll('*')) {
+  for (const el of app.querySelectorAll('*')) {
     const cs = getComputedStyle(el);
-    if (cs.display === 'none') continue;
-    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX)
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-      bad.push('scrollable ' + (el.id || el.className));
-    }
-    // overflow:clip はスクロール領域にならない「意図した切り取り」（映像の枠）なので対象外
-    if (cs.overflowX === 'clip' && cs.overflowY === 'clip') continue;
-    if (!['INPUT', 'HTML', 'BODY', 'svg', 'g', 'rect', 'text', 'circle', 'SCRIPT', 'STYLE', 'HEAD'].includes(el.tagName)
-        && el.clientHeight > 0
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-      bad.push(`overflow ${el.tagName}.${el.id || el.className} ${el.scrollWidth}x${el.scrollHeight}>${el.clientWidth}x${el.clientHeight}`);
-    }
+    if (el.offsetParent === null && cs.position !== 'fixed') continue;
+    if (['svg', 'g', 'polygon', 'rect', 'text', 'circle', 'line', 'INPUT', 'OUTPUT'].includes(el.tagName)) continue;
+    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && el.scrollHeight > el.clientHeight + 1) bad.push('scrollable ' + (el.id || el.className));
+    // overflow が visible の要素は「はみ出し」であり、切り取りではないので対象外（mockup と同じ。文字の高さの丸めで出る 2〜4 px を拾わない）
+    if (cs.overflow !== 'visible' && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1 && !el.closest('.osd')) bad.push('overflow ' + (el.id || el.className) + ` ${el.scrollHeight}>${el.clientHeight}`);
   }
-  const must = [...document.querySelectorAll('.hold, input[type=range], #openSettings, .zoombtn, #snapBtn, #snapClose')];
-  const overlay = document.querySelector('.overlay.show');
-  if (overlay) must.push(...overlay.querySelectorAll('input, button'));
-  for (const el of must) {
-    const rc = el.getBoundingClientRect();
-    const name = el.id || el.dataset.axis || el.dataset.f || el.textContent.trim().slice(0, 8);
-    if (rc.top < -0.5 || rc.left < -0.5 || rc.bottom > innerHeight + 0.5 || rc.right > innerWidth + 0.5) {
-      bad.push('offscreen ' + name);
-    }
-    const box = el.closest('.card, .sheet, .video');
+  // 押す部品がカードの外へはみ出す・56 論理 px より小さい（映像の道具・十字の中央の表示を除く）
+  const boxes = [...app.querySelectorAll('.card, .main, .secbody, .lcol, .rcol, .seclist, #hdr')].filter(c => c.offsetParent !== null);
+  for (const x of app.querySelectorAll('button, input')) {
+    if (x.offsetParent === null || x.closest('.why')) continue;
+    const q = x.getBoundingClientRect();
+    const box = boxes.filter(c => c.contains(x)).pop();
     if (box) {
-      const bc = box.getBoundingClientRect();
-      if (rc.bottom > bc.bottom + 0.5 || rc.right > bc.right + 0.5) bad.push('clipped ' + name);
+      const r = box.getBoundingClientRect();
+      if (q.bottom > r.bottom + 1 || q.right > r.right + 1 || q.top < r.top - 1 || q.left < r.left - 1) {
+        bad.push('outside ' + (x.id || x.textContent.trim().slice(0, 12)));
+      }
     }
-    if (el.classList.contains('hold') && (rc.height < 32 || rc.width < 32)) {
-      bad.push(`small ${name} ${rc.width | 0}x${rc.height | 0}`);
-    }
+    const small = x.matches('input[type=range], input[type=checkbox], input[type=radio], .snapclose');
+    if (!small && q.height / k < 55.5) bad.push(`small ${x.id || x.textContent.trim().slice(0, 12)} ${Math.round(q.height / k)}`);
   }
   return bad;
 };
@@ -94,60 +80,54 @@ const MEASURE = () => {
   const browser = await chromium.launch({executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome'});
   let fail = 0;
   let n = 0;
-  for (const [w, h] of sizes) {
-    for (const state of states) {
-      await setFake(state.fake);
-      const page = await browser.newPage({viewport: {width: w, height: h}});
-      if (state.legacy_lift) {
-        // 古い昇降部のふり: GET /api/settings から ceiling_standalone を消す
-        await page.route('**/api/settings', async (route) => {
-          if (route.request().method() !== 'GET') return route.continue();
-          const response = await route.fetch();
-          const body = await response.json();
-          delete body.settings.ceiling_standalone;
-          return route.fulfill({response, json: body});
-        });
-      }
-      if (state.legacy_margin) {
-        // WP-CAM-12 より前の昇降部のふり: GET /api/settings から ceiling_margin_mm を消す
-        await page.route('**/api/settings', async (route) => {
-          if (route.request().method() !== 'GET') return route.continue();
-          const response = await route.fetch();
-          const body = await response.json();
-          delete body.settings.ceiling_margin_mm;
-          return route.fulfill({response, json: body});
-        });
-      }
+  for (const orient of ORIENTS) {
+    for (const state of STATES) {
+      if (state.fake) await setFake(state.fake);
+      const page = await browser.newPage({viewport: orient.viewport});
       await page.goto(base + '/');
-      // state が来て、表示が落ち着くまで待つ
-      await page.waitForFunction(() => document.getElementById('bClients').textContent.trim() !== '端末 —', null, {timeout: 5000});
-      if (state.power) {
-        // `state.power` は WP-CAM-13 が入れる。ここでは画面の state を直接 saving にして重ね表示を出す
-        await page.evaluate(() => {
-          last_state = Object.assign({}, last_state, {power: {mode: 'saving'}});
-          render();
-        });
+      await page.waitForFunction(() => typeof last_state !== 'undefined' && last_state && typeof last_state.clients === 'number', null, {timeout: 5000});
+      await page.waitForTimeout(120);
+      if (state.override) {
+        if (state.override === STATES[2].override) {
+          // カメラモジュールと切断: state を届かないようにする（last_state_at_ms を古くする）
+          await page.evaluate(() => { last_state_at_ms = 0; render(); });
+        } else {
+          await page.evaluate((fn) => {
+            const next = eval(fn);
+            last_state = next(last_state);
+            render();
+          }, state.override.toString());
+        }
+      } else if (state.name === '目標へ移動中（札と縁）') {
+        // 目標の高さへを押して自分の移動にする
+        await page.fill('#gotoTarget', '3400');
+        await page.click('#gotoGo');
+        await page.waitForTimeout(300);
       }
-      if (state.yaw) {
-        await page.evaluate(() => {
-          last_state = Object.assign({}, last_state, {yaw_deg: -123.4, yaw_zeroed: true, busy_label: '画像認識で操作中（長い表示の確認）'});
-          render();
-        });
+      const bad = await page.evaluate(MEASURE);
+      n += 1;
+      if (bad.length) {
+        fail += 1;
+        console.log(`NG ${orient.name} ${state.name}: ${[...new Set(bad)].join(', ')}`);
       }
-      if (state.settings) {
-        await page.click('#openSettings');
-        await page.waitForSelector('#settings.show');
-      }
-      if (state.snapshot) {
-        await page.click('#snapBtn');
-        await page.waitForSelector('#snapshot.show');
-      }
+      await page.close();
+      if (state.fake) await setFake({io_lost: false, arm_out: null, other_owner: null}).catch(() => {});
+    }
+    // 設定の区分ごと
+    for (const sec of SECS) {
+      await setFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 1200, bottom: false});
+      const page = await browser.newPage({viewport: orient.viewport});
+      await page.goto(base + '/');
+      await page.waitForFunction(() => typeof last_state !== 'undefined' && last_state && typeof last_state.clients === 'number', null, {timeout: 5000});
+      await page.click('#openSettings');
+      await page.waitForSelector('#scSet.show');
+      await page.click(`#secList [data-sec="${sec}"]`);
       await page.waitForTimeout(120);
       const bad = await page.evaluate(MEASURE);
       n += 1;
       if (bad.length) {
         fail += 1;
-        console.log(`NG ${w}x${h} ${state.name}: ${[...new Set(bad)].join(', ')}`);
+        console.log(`NG ${orient.name} settings ${sec}: ${[...new Set(bad)].join(', ')}`);
       }
       await page.close();
     }

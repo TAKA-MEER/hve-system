@@ -5,18 +5,19 @@
    試験（camera/web/tests/web.test.js）で確かめる。
 
    ここで守る 4 つ
-   1. **押している間だけ動く。**押した瞬間に `hold` を送り、`ui_hold_period_ms`
-      ごとに送り続け、離したとき（`pointerup` / `pointercancel` /
-      `lostpointercapture` / ページが隠れた / ページを閉じた）に `release` を送る。
+   1. **押している間だけ動く。**押した瞬間に `hold`（昇降）か `look`（カメラの向き）を
+      送り、`ui_hold_period_ms` ごとに送り続け、離したとき（`pointerup` / `pointercancel` /
+      `lostpointercapture` / ページが隠れた / ページを閉じた）に `release`（昇降）か
+      `release_look`（カメラの向き）を送る。
    2. **映像はブラウザ側で拡大しない。**ズームは `{"t":"zoom"}` を送るだけで、
       見えている倍率は `state.zoom`（camera/hve_camera/control.py が持つ）だけを使う
       （spec §1.5・protocol §2.1）。**静止画は別**で、表示中だけその端末のブラウザの中で
       拡大・移動する（CSS の transform。`{"t":"zoom"}` は送らない。spec §1.5.1）。
    3. **速度スライダーの位置は保存しない。**画面を開くたびに設定の初期値から
       始める（spec §1）。
-   4. **スライダーの値は保存しない。ヨーの向きは `state.yaw_deg`（原点の前は null）をそのまま出し、
+   4. **ヨーの向きは `state.yaw_deg`（原点の前は null）をそのまま出し、
       原点はカメラモジュールが自分で取る（spec §1.4・yaw-home §4。WP-UI-07）。
-      取り直しは「ヨーの原点を取り直す」で `yaw_rehome` を送る。**
+      視点リセットは「視点リセット」で `view_reset` を送る（§1.4）。**
    ============================================================ */
 
 /* --- 画面が使う値（names §5。仮値） --- */
@@ -28,6 +29,10 @@ const video_probe_fail_count = 2; // 映像：確かめがこの回数続けて�
 const zoom_max = 4;               // デジタルズームの上限
 const zoom_step = 0.5;            // 「＋」「−」の 1 段
 const lift_gauge_full_mm = 1800;  // 高さのゲージの満量（上端が未設定のあいだ）
+const camera_base_default_mm = 1800; // 下端でのカメラの高さ（床から）。設定が取れないときの既定（ui-th §4）
+const recent_fault_ms = 180000;   // 直近の異常を残す時間（th-system と同じ。約 3 分。ui-th §1.2）
+const look_deadzone = 0.12;       // スティックの遊び（仮。実機で決める。ui-th §2）
+const look_exp = 1.6;             // スティックの曲線の指数（仮。実機で決める。ui-th §2）
 
 /* 軸 → 速度の設定の項目。`pitch_up` と `pitch_down` は同じ枠（spec §1） */
 const AXIS_SETTING = {
@@ -78,6 +83,168 @@ function releaseMessage() {
   return {t: 'release'};
 }
 
+/** 送る `look` の JSON（2 軸の速さ [deg/s]。ui-th §2。`yaw_dps` は正が左、`pitch_dps` は正が上） */
+function lookMessage(yawDps, pitchDps) {
+  return {t: 'look', yaw_dps: Number(yawDps), pitch_dps: Number(pitchDps)};
+}
+
+/** 送る `release_look` の JSON（スティック・十字を離したとき。ui-th §2） */
+function releaseLookMessage() {
+  return {t: 'release_look'};
+}
+
+/** 送る `view_reset` の JSON（視点リセット。ui-th §3） */
+function viewResetMessage() {
+  return {t: 'view_reset'};
+}
+
+/**
+ * スティックの曲線（ui-th §2）。倒した量 `x`（中心から半径に対する割合。-1〜1。半径を超えたら半径に丸める）を
+ * `curve(x) = sign(x) × max(0, (|x| − look_deadzone) ÷ (1 − look_deadzone))^look_exp` に通す。
+ * **遊びの内側では 0 になる**（中央付近で動かない）。
+ */
+function lookCurve(x) {
+  const value = Number(x);
+  if (!isFinite(value)) return 0;
+  const clamped = Math.max(-1, Math.min(1, value));
+  const magnitude = Math.abs(clamped);
+  if (magnitude <= look_deadzone) return 0;
+  return Math.sign(clamped) * Math.pow((magnitude - look_deadzone) / (1 - look_deadzone), look_exp);
+}
+
+/**
+ * スティックの倒した量（`dx`・`dy` は中心から半径に対する割合。上は `dy` が負）から `look` の速さを出す。
+ * `yaw` はそのまま、`pitch` は「ピッチの上下を逆にする」（端末ごと。spec §1.8）を画面で符号を返す
+ * （カメラモジュールは知らない。ui-th §2）。
+ */
+function stickLook(dx, dy, yawSpeed, pitchSpeed, invert) {
+  const yaw = Number(yawSpeed) * lookCurve(dx);
+  let pitch = Number(pitchSpeed) * lookCurve(-Number(dy));
+  if (invert) pitch = -pitch;
+  return {yaw_dps: yaw, pitch_dps: pitch};
+}
+
+/**
+ * 十字の 1 軸の速さ（押している 1 軸だけ、スライダーの値。もう一方は 0。ui-th §2）。
+ * `yaw_dps` は正が左なので `yaw_left` が正。`pitch_dps` は正が上。
+ */
+function padLook(axis, yawSpeed, pitchSpeed, invert) {
+  const inv = invert ? -1 : 1;
+  if (axis === 'pitch_up') return {yaw_dps: 0, pitch_dps: Number(pitchSpeed) * inv};
+  if (axis === 'pitch_down') return {yaw_dps: 0, pitch_dps: -Number(pitchSpeed) * inv};
+  if (axis === 'yaw_left') return {yaw_dps: Number(yawSpeed), pitch_dps: 0};
+  if (axis === 'yaw_right') return {yaw_dps: -Number(yawSpeed), pitch_dps: 0};
+  return {yaw_dps: 0, pitch_dps: 0};
+}
+
+/** 端末ごとの設定（`localStorage`。ui-th §5）の読み取り。**読めないときは既定** */
+const CAM_CONTROL_KEY = 'hve.camControl';
+const PITCH_INVERT_KEY = 'hve.pitchInvert';
+
+/** カメラの操作（`stick` ／ `pad`）。既定は `stick` */
+function readCamControl(store) {
+  try {
+    const value = store && typeof store.getItem === 'function' ? store.getItem(CAM_CONTROL_KEY) : null;
+    return value === 'pad' ? 'pad' : 'stick';
+  } catch (error) {
+    return 'stick';
+  }
+}
+
+/** ピッチの上下を逆にするか。既定は逆にしない */
+function readPitchInvert(store) {
+  try {
+    const value = store && typeof store.getItem === 'function' ? store.getItem(PITCH_INVERT_KEY) : null;
+    return value === '1';
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * 床からの高さ（`camera_base_mm + height_mm`）。`height_ok` が偽なら `null`（「読めない」）。
+ * 設定が取れないときは呼び出し側で `camera_base_default_mm`（1800）を渡す
+ */
+function floorHeightMm(baseMm, heightMm, heightOk) {
+  if (heightOk === false) return null;
+  if (heightMm === null || heightMm === undefined || !isFinite(Number(heightMm))) return null;
+  return Number(baseMm) + Number(heightMm);
+}
+
+/**
+ * 下端でのカメラの高さ（床から）`camera_base_mm`。取れなかったり有限でないときだけ既定（1800）。
+ * **`0` は範囲（0〜5000）の内側の正しい値なので既定に化けさせない**（`Number(x) || 既定` は 0 を落とす）。
+ */
+function baseMm(settings) {
+  const value = settings ? Number(settings.camera_base_mm) : NaN;
+  return Number.isFinite(value) ? value : camera_base_default_mm;
+}
+
+/** 床からの目標（入力欄の値）→ 下端からの `target_mm`（`camera_base_mm` を引く。ui-th §4） */
+function floorToTargetMm(floorMm, baseMm) {
+  return Number(floorMm) - Number(baseMm);
+}
+
+/** 目標の範囲（床から。`camera_base_mm` 〜 `camera_base_mm + lift_top_mm`。上端が分からなければ上限を見ない） */
+function gotoRangeMm(baseMm, topMm) {
+  const min = Number(baseMm);
+  const top = Number(topMm);
+  const max = Number.isFinite(top) && top > 0 ? min + top : null;
+  return {min, max};
+}
+
+/**
+ * 「目標の高さへ」が押せるか（ui-th §1.4）。**入力欄の今の値で毎回計算する**（2026-12-04 の案モックアップで、
+ * 直前の「下端へ」の目標で判定して下端で押せなかった不具合を直した）。
+ * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_base_mm + lift_top_mm`（上端が分からなければ上限を見ない）。
+ * @returns {{can: boolean, why: string}}
+ */
+function gotoReady(state, stale, baseMm, topMm, inputValue, currentFloorMm, moving) {
+  const s = state || {};
+  const lift = s.lift || {};
+  if (moving) return {can: false, why: '移動中です'};
+  if (stale) return {can: false, why: 'カメラモジュールと切断'};
+  if (lift.link !== 'ok') return {can: false, why: '昇降部と切断'};
+  if (lift.owner === 'ui') return {can: false, why: '昇降部の画面が操作中'};
+  if (lift.owner === 'button') return {can: false, why: '物理ボタンで操作中'};
+  if (lift.height_ok === false) return {can: false, why: '高さが分かりません'};
+  if (inputValue === '' || inputValue === null || inputValue === undefined || !isFinite(Number(inputValue))) {
+    return {can: false, why: '目標を入れてください'};
+  }
+  const input = Number(inputValue);
+  const range = gotoRangeMm(baseMm, topMm);
+  if (input < range.min || (range.max !== null && input > range.max)) {
+    return {can: false, why: range.max !== null ? `目標は ${Math.round(range.min)}〜${Math.round(range.max)} mm です` : `目標は ${Math.round(range.min)} mm 以上です`};
+  }
+  if (currentFloorMm !== null && currentFloorMm !== undefined && input === currentFloorMm) {
+    return {can: false, why: 'すでに目標の高さです'};
+  }
+  const target = floorToTargetMm(input, baseMm);
+  const height = Number(lift.height_mm);
+  if (currentFloorMm !== null && isFinite(height)) {
+    if (target > height) {
+      const ceiling = s.ceiling || {};
+      if (ceiling.ok === false) return {can: false, why: '天井が近いため上昇できません'};
+    } else if (target < height && lift.bottom === true) {
+      return {can: false, why: '下端です'};
+    }
+  }
+  return {can: true, why: ''};
+}
+
+/** 「下端へ」が押せるか。**原点を取る前でも使える**（spec §1.7）。すでに下端なら押せない */
+function gotoBottomWhy(state, stale, moving) {
+  const s = state || {};
+  const lift = s.lift || {};
+  if (moving) return '移動中です';
+  if (stale) return 'カメラモジュールと切断';
+  if (lift.link !== 'ok') return '昇降部と切断';
+  if (lift.owner === 'ui') return '昇降部の画面が操作中';
+  if (lift.owner === 'button') return '物理ボタンで操作中';
+  if (lift.bottom === true) return '下端です';
+  return '';
+}
+
 /** 送る `lift_goto` の JSON（protocol §4.1）。`target` は目標の高さ、`bottom` は下端へ。 */
 function liftGotoMessage(id, mode, targetMm, speed) {
   const message = {t: 'lift_goto', id: String(id), mode: String(mode), speed: Number(speed)};
@@ -120,14 +287,10 @@ function powerText(power) {
   return power && power.mode === 'saving' ? POWER_SAVING_TEXT : null;
 }
 
-/** 送る `yaw_rehome` の JSON。**ヨーの原点を捨てて探し直す**（人だけが送れる。yaw-home §4） */
-function yawRehomeMessage() {
-  return {t: 'yaw_rehome'};
-}
-
 /**
  * ヨーの原点取りの表示（`state.yaw_home`）。探している間・見つからないとき・センサが読めないときだけ出す。
  * 取れたあと（`DONE`）と古いアプリ（欄が無い）では何も出さない。
+ * 視点リセット（`view_reset`）の間は `SEARCHING` 相当を出す
  */
 function yawHomeText(yawHome) {
   if (yawHome === 'SEARCHING' || yawHome === 'PAUSED') return '原点を探しています';
@@ -179,9 +342,10 @@ function snapPanLimit(scale, boxW, boxH, naturalW, naturalH) {
   const bh = Number(boxH) > 0 ? Number(boxH) : 0;
   if (nw === 0 || nh === 0 || bw === 0 || bh === 0) return {x: 0, y: 0};
   const fit = Math.min(bw / nw, bh / nh);
+  // 等しい（1 倍では絵が枠にぴったり収まる）ときは 0。浮動小数点の誤差で 1e-14 程度のずれを残さない
   return {
-    x: Math.max(0, (nw * fit * s - bw) / 2),
-    y: Math.max(0, (nh * fit * s - bh) / 2),
+    x: nw * fit * s > bw + 1e-9 ? (nw * fit * s - bw) / 2 : 0,
+    y: nh * fit * s > bh + 1e-9 ? (nh * fit * s - bh) / 2 : 0,
   };
 }
 
@@ -357,12 +521,31 @@ function liftStateText(lift) {
   return value.bottom ? '停止中・下端' : '停止中';
 }
 
-/** 高さの OSD の文言。読めない値と値なしを区別する */
-function heightText(lift) {
+/** 測った速さ（高さの下の小さい文字）。止まっている間・`speed_meas` が無い間は空（隠れる） */
+function liftSpeedText(lift) {
   const value = lift || {};
-  if (value.height_ok === false) return '高さ 読めない';
-  if (value.height_mm === null || value.height_mm === undefined) return '高さ —';
-  return `高さ ${Math.round(value.height_mm)} mm`;
+  if (value.dir !== 'up' && value.dir !== 'down') return '';
+  if (value.speed_meas === null || value.speed_meas === undefined) return '';
+  const meas = Number(value.speed_meas);
+  if (!isFinite(meas)) return '';
+  return `測った速さ ${Math.round(meas)} mm/s`;
+}
+
+/** 天井までの距離（`#ceilGap`）。測れないときは `測れない` */
+function ceilGapText(state, marginMm) {
+  const ceiling = (state && state.ceiling) || {};
+  const mm = ceiling.mm;
+  if (mm === null || mm === undefined || !isFinite(Number(mm))) return {text: '測れない', warn: true};
+  const gap = Number(mm);
+  const margin = Number.isFinite(Number(marginMm)) ? Number(marginMm) : 500;
+  return {text: `${Math.round(gap)} mm`, warn: gap <= margin};
+}
+
+/** 高さの表示は床からの値。`height_ok` が偽なら「読めない」（画面の `#height`） */
+function heightDisplayText(baseMm, lift) {
+  const value = floorHeightMm(baseMm, lift ? lift.height_mm : null, lift ? lift.height_ok : false);
+  if (value === null) return '読めない';
+  return `${Math.round(value)}<small>mm</small>`;
 }
 
 /**
@@ -385,6 +568,109 @@ function stateStale(last_at_ms, now_ms, timeout_ms) {
   return now_ms - last_at_ms > Number(timeout_ms);
 }
 
+/** 高さの表示（下端から。`height_ok` が偽なら「読めない」。旧版の `heightText`。画面は床からの値 `heightDisplayText` を使う） */
+function heightText(lift) {
+  const value = lift || {};
+  if (value.height_ok === false) return '高さ 読めない';
+  if (value.height_mm === null || value.height_mm === undefined) return '高さ —';
+  return `高さ ${Math.round(value.height_mm)} mm`;
+}
+
+/**
+ * 状態の札（ui-th §1.2）。上から最初に当てはまったものを出す。無ければ `{text: '', tone: ''}`。
+ * `ctx`: `{ownMoving, ownMode, selfPressing}` — `ownMoving` は自分の「目標の高さへ」「下端へ」が動いていること、
+ * `ownMode` は `target` か `bottom`、`selfPressing` は自分の端末が昇降を押していること（`active_axis` が `lift_*`）。
+ */
+function statePillSpec(state, stale, ctx) {
+  const s = state || {};
+  const c = ctx || {};
+  const lift = s.lift || {};
+  if (stale) return {text: '状態不明', tone: 'warn'};
+  if (c.ownMoving) return {text: c.ownMode === 'bottom' ? '下端へ移動中' : '目標の高さへ移動中', tone: 'go'};
+  if (c.selfPressing) {
+    if (lift.dir === 'up') return {text: '上昇中', tone: 'go'};
+    if (lift.dir === 'down') return {text: '下降中', tone: 'go'};
+  }
+  const owner = lift.owner;
+  if (owner === 'button') return {text: '物理ボタンで操作中', tone: ''};
+  if (owner === 'ui') return {text: '昇降部の画面が操作中', tone: ''};
+  if (owner === 'module') {
+    const name = lift.owner_name;
+    if (name !== undefined && name !== null && name !== OWN_MODULE_NAME) {
+      const list = Array.isArray(s.modules) ? s.modules : [];
+      const found = list.find((m) => m && m.name === name);
+      const label = found && typeof found.busy_label === 'string' && found.busy_label !== '' ? found.busy_label : name;
+      return {text: label, tone: ''};
+    }
+    if (!c.selfPressing) return {text: '別の端末が操作中', tone: ''};
+  }
+  if (s.view_reset && s.view_reset.status === 'MOVING') return {text: '視点を戻しています', tone: ''};
+  if (s.power && s.power.mode === 'saving') return {text: '省電力中', tone: ''};
+  return {text: '', tone: ''};
+}
+
+/**
+ * 下段の異常（ui-th §1.2）。正常なら何も出さない（「正常」とは出さない）。
+ * - 切断（`stale`）→ `em`「カメラモジュールと切断」
+ * - 異常（最初に当てはまった 1 つ）→ `ab`（赤は「カメラモジュールと切断」の地だけ。spec §0.1）
+ * - 直近の異常（異常が消えてから `recent_fault_ms` の間。ほかに異常が無ければ）→ `past`
+ * - 上端の検知なし（`top_detect` が偽。`W-1` の間）→ `blink`（黄で 1 Hz 点滅）
+ */
+/**
+ * 下段（`#faultBox`）の組み立て。異常（黄の `ab`・`ab blink`）の頭に三角の注意の SVG を付ける
+ * （モックアップの `WARN` と同じ形。昇降部の画面と同じ）。切断の赤（`em`）・直近の異常（`past`）には付けない。
+ */
+const FAULT_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>';
+
+function faultBoxHtml(items) {
+  return (items || []).map((item) => `<span class="al ${item.cls}">${item.cls.startsWith('ab') ? FAULT_WARN : ''}${item.text}</span>`).join('');
+}
+
+function faultItems(state, stale, recent) {
+  const s = state || {};
+  const lift = s.lift || {};
+  const ceiling = s.ceiling || {};
+  const arm = s.arm || {};
+  const items = [];
+  let first = null;
+  if (stale) {
+    first = {cls: 'em', text: 'カメラモジュールと切断', key: 'ws'};
+  } else if (lift.link === 'lost') {
+    first = {cls: 'ab', text: '昇降部と切断', key: 'link'};
+  } else if (s.reason === 'IO_LOST') {
+    first = {cls: 'ab', text: 'Arduino 応答なし', key: 'io'};
+  } else if (lift.reason === 'ARM_LINK' || s.reason === 'ARM_LINK') {
+    first = {cls: 'ab', text: '測定機構と通信できない', key: 'arm_link'};
+  } else if (armHomeText(lift, arm)) {
+    first = {cls: 'ab', text: '腕が出ています　下げる前に腕を格納', key: 'arm_home'};
+  } else if (armText(arm)) {
+    first = {cls: 'ab', text: '腕が出ています', key: 'arm_out'};
+  } else if (ceiling.status === 'READ_ERROR') {
+    first = {cls: 'ab', text: '天井の距離が測れない', key: 'ceiling'};
+  } else if (s.yaw_home === 'FAILED') {
+    first = {cls: 'ab', text: 'ヨーの原点が見つからない', key: 'yaw_failed'};
+  } else if (s.yaw_home === 'NO_SENSOR') {
+    first = {cls: 'ab', text: '原点のセンサが読めない', key: 'yaw_no_sensor'};
+  }
+  if (first) items.push(first);
+  else if (recent) items.push({cls: 'past', text: `直近の異常：${recent.text} ${recent.atText}`, key: 'recent'});
+  if (lift.top_detect !== true) items.push({cls: 'ab blink', text: '上端の検知なし', key: 'top'});
+  return items;
+}
+
+/**
+ * 直近の異常の状態遷移（純関数）。異常が消えた瞬間に「直近の異常」として記録し、`recent_fault_ms` を過ぎたら消す。
+ * `prev`: `{current: null|{key, text}, recent: null|{text, atMs}}`。`current`: 今の異常（先頭の 1 つ。無ければ `null`）。
+ */
+function recentFaultStep(prev, current, nowMs) {
+  let recent = prev && prev.recent ? prev.recent : null;
+  if (prev && prev.current && !current) {
+    recent = {text: prev.current.text, atMs: nowMs};
+  }
+  if (recent && nowMs - recent.atMs > recent_fault_ms) recent = null;
+  return {current: current || null, recent};
+}
+
 /* --- 画面の状態 --- */
 
 let socket = null;          // カメラ部との WS
@@ -403,11 +689,68 @@ let video_probe_timer = null;
 let video_probe_failures = 0; // 確かめが続けて失敗した回数
 let sliders = null;
 let outs = null;
+/* 端末ごとの設定（`localStorage`。ui-th §5） */
+let cam_control = 'stick';  // `stick` ／ `pad`
+let pitch_invert = false;   // ピッチの上下を逆にするか
+/* スティック・十字の `look`（ui-th §2） */
+let look_timer = null;
+let look_value = null;      // 送り続ける `{yaw_dps, pitch_dps}`
+let look_touching = false;  // スティック・十字に触れているか
+let look_pad_axis = null;   // 十字の押している軸（送る前に都度計算するため）
+/* 視点リセットの「原点を取り直しました」の 3 秒（ui-th §3） */
+let vr_was_moving = false;
+let vr_home_until = 0;
 
 const $ = (id) => document.getElementById(id);
 
 function nowMs() {
   return performance.now();
+}
+
+/* --- 固定論理キャンバスを画面いっぱいまで等倍で拡大（ui-th §1.1） --- */
+
+/** 向きは `innerWidth < innerHeight` で縦長（`portrait` クラスで切り替え） */
+function applyFit() {
+  const app = $('app');
+  const stage = $('stage');
+  if (!app || !stage) return;
+  const portrait = window.innerWidth < window.innerHeight;
+  app.classList.toggle('portrait', portrait);
+  const W = portrait ? 960 : 1280;
+  const H = portrait ? 1280 : 720;
+  const k = Math.min(stage.clientWidth / W, stage.clientHeight / H);
+  app.style.transform = `scale(${k})`;
+}
+
+/** ポインタの座標を論理 px に直すための拡大率 `k`（モックアップの `move()` と同じ） */
+function stageScale() {
+  const app = $('app');
+  if (!app) return 1;
+  const width = app.getBoundingClientRect().width;
+  return (width || app.offsetWidth) / (app.offsetWidth || 1);
+}
+
+/* --- 押せないボタンの理由の吹き出し（ボタンのすぐ上。モックアップの `showWhy` と同じ形） --- */
+
+let whyEl = null;
+let whyTimer = null;
+
+function showWhy(button) {
+  const why = button && button.dataset ? button.dataset.why : null;
+  if (!why || !button) return;
+  const app = $('app');
+  if (whyEl) whyEl.remove();
+  whyEl = document.createElement('div');
+  whyEl.className = 'why';
+  whyEl.textContent = `押せません　${why}`;
+  app.appendChild(whyEl);
+  const k = stageScale();
+  const aRect = app.getBoundingClientRect();
+  const bRect = button.getBoundingClientRect();
+  whyEl.style.left = `${(bRect.left - aRect.left) / k}px`;
+  whyEl.style.top = `${(bRect.top - aRect.top) / k - whyEl.offsetHeight - 14}px`;
+  if (whyTimer) clearTimeout(whyTimer);
+  whyTimer = setTimeout(() => { if (whyEl) whyEl.remove(); whyEl = null; }, 2500);
 }
 
 /* --- カメラ部とのやりとり --- */
@@ -453,6 +796,7 @@ function loadSettings() {
     .then((body) => {
       current_settings = body.settings;
       applySettings(body.settings);
+      if (typeof onSettingsLoaded === 'function') onSettingsLoaded(body.settings);
     })
     .catch(() => {
       /* 読めなかったときは HTML に書いた既定のまま動かし、次の見直しのときに読み直す */
@@ -500,6 +844,96 @@ function startHold(axis) {
   hold_timer = setInterval(sendHold, ui_hold_period_ms);
 }
 
+/* --- `look`（スティック・十字。ui-th §2） --- */
+
+function sendLook() {
+  if (!look_value) return;
+  if (look_pad_axis) {
+    look_value = padLook(look_pad_axis, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert);
+  }
+  send(lookMessage(look_value.yaw_dps, look_value.pitch_dps));
+}
+
+/** スティック・十字を押した。`look` を送り続ける（昇降の `hold` とは別に持つ） */
+function startLook(value) {
+  look_value = value;
+  look_touching = true;
+  sendLook();
+  if (look_timer === null) look_timer = setInterval(sendLook, ui_hold_period_ms);
+}
+
+/** スティック・十字を離した。`release_look` を 1 回送る（来なくても `hold_timeout_ms` で止まる） */
+function endLook() {
+  if (look_timer !== null) {
+    clearInterval(look_timer);
+    look_timer = null;
+  }
+  look_pad_axis = null;
+  if (!look_touching) return;
+  look_touching = false;
+  look_value = {yaw_dps: 0, pitch_dps: 0};
+  send(releaseLookMessage());
+}
+
+/* --- スティック（無段階。ui-th §2。モックアップの `move()` と同じ形） --- */
+
+/* --- スティック（無段階。ui-th §2。モックアップの `move()` と同じ形） --- */
+
+/** 端末ごとのカメラの操作でスティック・十字を切り替える（`#app` の `ctl-stick` クラス） */
+function applyCtlClass() {
+  const app = $('app');
+  if (!app) return;
+  app.classList.toggle('ctl-stick', cam_control !== 'pad');
+  if (typeof syncCtlInputs === 'function') syncCtlInputs();
+}
+
+/** 設定の「カメラの操作」区分から変えたとき（すぐ効く。localStorage へ保存する） */
+function setCamControl(value) {
+  cam_control = value === 'pad' ? 'pad' : 'stick';
+  try { window.localStorage.setItem(CAM_CONTROL_KEY, cam_control); } catch (error) { /* 保存できないときは既定で動く */ }
+  applyCtlClass();
+}
+
+/** 設定の「カメラの操作」区分から変えたとき（すぐ効く。localStorage へ保存する） */
+function setPitchInvert(value) {
+  pitch_invert = value === true;
+  try { window.localStorage.setItem(PITCH_INVERT_KEY, pitch_invert ? '1' : '0'); } catch (error) { /* 保存できないときは既定で動く */ }
+}
+
+function bindStick() {
+  const st = $('stick');
+  const knob = $('knob');
+  if (!st || !knob) return;
+  const move = (event) => {
+    const rect = st.getBoundingClientRect();
+    const k = rect.width / (st.offsetWidth || 1);
+    let dx = (event.clientX - (rect.left + rect.width / 2)) / k;
+    let dy = (event.clientY - (rect.top + rect.height / 2)) / k;
+    const R = st.offsetWidth * 0.31;
+    const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const value = stickLook(dx / R, dy / R, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert);
+    startLook(value);
+    $('stickVal').textContent = `ヨー ${value.yaw_dps.toFixed(1)} °/s　ピッチ ${value.pitch_dps.toFixed(1)} °/s`;
+  };
+  const end = () => {
+    st.classList.remove('on');
+    knob.style.transform = '';
+    $('stickVal').textContent = 'ヨー 0.0 °/s　ピッチ 0.0 °/s';
+    endLook();
+  };
+  st.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (st.classList.contains('dis')) { showWhy(st); return; }
+    try { if (st.setPointerCapture) st.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
+    st.classList.add('on');
+    move(event);
+  });
+  st.addEventListener('pointermove', (event) => { if (st.classList.contains('on')) move(event); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => st.addEventListener(name, end));
+}
+
 /* --- 目標の高さへ・下端へ（spec §1.7。WP-CAM-17） --- */
 
 function makeGotoId() {
@@ -509,12 +943,15 @@ function makeGotoId() {
   return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** 送る `lift_goto` を 1 回作る。速さは現在のスライダーから都度取る（動いている間に変えたら替わる） */
+/** 送る `lift_goto` を 1 回作る。速さは現在のスライダーから都度取る（動いている間に変えたら替わる）
+ * 入力欄は床からの mm なので `camera_base_mm` を引いて `target_mm` にする（ui-th §4） */
 function sendGoto() {
   if (!goto_id) return;
   const heights = last_state && last_state.lift ? last_state.lift.height_mm : null;
+  const base = baseMm(current_settings);
   const input = $('gotoTarget');
-  const target = input && input.value !== '' ? Number(input.value) : null;
+  const raw = input && input.value !== '' ? Number(input.value) : null;
+  const target = goto_mode === 'target' && raw !== null ? floorToTargetMm(raw, base) : raw;
   send(liftGotoMessage(goto_id, goto_mode, target, liftGotoSpeed(goto_mode, target, heights, current_speeds || {})));
 }
 
@@ -560,16 +997,25 @@ function endHold() {
 function bindHoldButtons() {
   document.querySelectorAll('.hold').forEach((button) => {
     const axis = button.dataset.axis;
+    // 十字（ピッチ・ヨー）は昇降の `hold` ではなく `look` を送る（ui-th §2）
+    const isPad = axis === 'pitch_up' || axis === 'pitch_down' || axis === 'yaw_left' || axis === 'yaw_right';
     button.addEventListener('pointerdown', (event) => {
       event.preventDefault();
-      if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
+      if (button.classList.contains('dis')) { showWhy(button); return; }
+      try { if (button.setPointerCapture) button.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
       button.classList.add('on');
-      startHold(axis);
+      if (isPad) {
+        look_pad_axis = axis;
+        startLook(padLook(axis, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert));
+      } else {
+        startHold(axis);
+      }
     });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => {
       button.addEventListener(name, () => {
         button.classList.remove('on');
-        endHold();
+        if (isPad) endLook();
+        else endHold();
       });
     });
     button.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -620,12 +1066,14 @@ function bindSnapshotZoom() {
   box.addEventListener('pointerdown', (event) => {
     if (event.target.closest && event.target.closest('button')) return;
     snap_drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
-    if (box.setPointerCapture) box.setPointerCapture(event.pointerId);
+    try { if (box.setPointerCapture) box.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
   });
   box.addEventListener('pointermove', (event) => {
     if (!snap_drag || snap_drag.id !== event.pointerId) return;
-    snap_x += event.clientX - snap_drag.x;
-    snap_y += event.clientY - snap_drag.y;
+    // ポインタの座標（画面 px）を拡大率 k で割って論理 px に直す（スティックの `move()` と同じ。ui-th §1.1）
+    const k = stageScale();
+    snap_x += (event.clientX - snap_drag.x) / k;
+    snap_y += (event.clientY - snap_drag.y) / k;
     snap_drag.x = event.clientX;
     snap_drag.y = event.clientY;
     applySnapView();
@@ -641,8 +1089,9 @@ function openSnapshot() {
   if (video_port === null) return;
   const image = $('snapImage');
   resetSnapView();
-  $('snapMsg').textContent = '取得中…';
-  $('snapMsg').style.display = '';
+  const msg = $('snapMsg');
+  msg.textContent = '取得中…';
+  msg.classList.add('show');
   image.style.visibility = 'hidden';
   image.src = snapshotUrl(location.protocol, location.hostname, video_port);
   $('snapshot').classList.add('show');
@@ -656,11 +1105,6 @@ function closeSnapshot() {
 
 /* --- 描画 --- */
 
-function setBadge(element, cls, text) {
-  element.className = `badge${cls ? ' ' + cls : ''}`;
-  element.lastElementChild.textContent = text;
-}
-
 /**
  * 映像を `<img>` に取り付ける。
  * **フレームが来るまで `<img>` を見せない**（壊れた画像のアイコンと `alt` の文字が
@@ -668,7 +1112,7 @@ function setBadge(element, cls, text) {
  */
 function attachStream() {
   const image = $('videoImage');
-  image.classList.remove('ready');
+  image.style.visibility = 'hidden';
   $('nosig').classList.add('show');
   image.src = streamUrl(location.protocol, location.hostname, video_port);
   scheduleProbe();
@@ -712,15 +1156,81 @@ async function probeStream() {
   const outcome = probeOutcome(video_probe_failures, ok);
   video_probe_failures = outcome.failures;
   if (ok) {
-    if (!image.classList.contains('ready')) {
+    if (image.style.visibility !== 'visible') {
       attachStream(); // 配信が居るのに映像が無い: 取り直す（次の見直しも attachStream が入れる）
       return;
     }
   } else if (outcome.hide) {
-    image.classList.remove('ready');
+    image.style.visibility = 'hidden';
     $('nosig').classList.add('show');
   }
   scheduleProbe();
+}
+
+/* --- ヘッダ（状態の札・下段の異常。ui-th §1.2） --- */
+
+let fault_state = {current: null, recent: null};
+
+/** 時刻（ms 数値）を `hh:mm:ss` にする（直近の異常の時刻） */
+function clockText(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderHeader(state, stale) {
+  const app = $('app');
+  const lift = state.lift || {};
+  const ownMoving = goto_id !== null;
+  const selfPressing = state.active_axis === 'lift_up' || state.active_axis === 'lift_down';
+  const pill = statePillSpec(state, stale, {ownMoving, ownMode: goto_mode, selfPressing});
+  const pillEl = $('statePill');
+  pillEl.textContent = pill.text;
+  pillEl.dataset.tone = pill.tone;
+
+  // 下段: 異常のときだけ出す（平常は空）。直近の異常は異常が消えた瞬間に記録する
+  const items = faultItems(state, stale, null);
+  const current = items.find((item) => item.cls === 'em' || item.cls === 'ab') || null;
+  fault_state = recentFaultStep(fault_state, current, Date.now());
+  const recent = fault_state.recent && !current ? {text: fault_state.recent.text, atText: clockText(fault_state.recent.atMs)} : null;
+  const shown = faultItems(state, stale, recent);
+  $('faultBox').innerHTML = faultBoxHtml(shown);
+
+  $('screenName').textContent = $('scSet').classList.contains('show') ? '設定' : 'カメラ';
+  app.classList.toggle('dev', state.fake === true);
+  app.classList.toggle('auto', ownMoving);
+
+  // 昇降部の画面へのリンク（IP が無ければ押せない）
+  const link = liftLink(lift.lift_ip);
+  const liftLinkEl = $('liftLink');
+  liftLinkEl.classList.toggle('dis', !link);
+  liftLinkEl.dataset.why = link ? '' : '昇降部と切断';
+  if (!link && !liftLinkEl.dataset.why) liftLinkEl.dataset.why = '昇降部と切断';
+}
+
+/* --- 「停止する │ 目標の高さへ」のトグル（ui-th §1.4） --- */
+
+function renderGotoToggle(state, stale) {
+  const lift = state.lift || {};
+  const base = baseMm(current_settings);
+  const topMm = lift.top_mm !== undefined && lift.top_mm !== null ? Number(lift.top_mm) : null;
+  const moving = goto_id !== null;
+  const inputEl = $('gotoTarget');
+  const floorNow = floorHeightMm(base, lift.height_mm, lift.height_ok);
+  const ready = gotoReady(state, stale, base, topMm, inputEl ? inputEl.value : '', floorNow, moving);
+  const stopBtn = $('gotoStop');
+  stopBtn.classList.toggle('can', moving);
+  stopBtn.classList.toggle('dis', !moving);
+  stopBtn.dataset.why = moving ? '' : '止めるものがありません';
+  const goBtn = $('gotoGo');
+  goBtn.classList.toggle('can', ready.can);
+  goBtn.classList.toggle('next', ready.can);
+  goBtn.classList.toggle('dis', !ready.can);
+  goBtn.dataset.why = ready.why;
+  const bottomBtn = $('gotoBottom');
+  const bottomWhy = gotoBottomWhy(state, stale, moving);
+  bottomBtn.classList.toggle('dis', bottomWhy !== '');
+  bottomBtn.dataset.why = bottomWhy;
 }
 
 function render() {
@@ -734,52 +1244,52 @@ function render() {
   }
 
   const lift = state.lift || {};
-  const ceiling = standaloneCeilingText(lift) || ceilingText(state.ceiling);
+  const stale = stateStale(last_state_at_ms, nowMs(), ui_state_timeout_ms);
 
-  setBadge($('bLink'), lift.link === 'ok' ? '' : 'ng', lift.link === 'ok' ? '昇降部' : '昇降部 切断');
-  setBadge($('bCeil'), ceiling.cls, ceiling.text);
-  $('bClients').lastElementChild.textContent = `端末 ${state.clients}`;
-  $('bProv').style.display = state.provisional && state.provisional.length ? '' : 'none';
-  const topText = topDetectText(lift);
-  $('bTop').style.display = topText ? '' : 'none';
-  if (topText) $('bTop').lastElementChild.textContent = topText;
-  $('bOwner').lastElementChild.textContent = ownerText(lift.owner, lift.owner_name, state.modules);
-  $('bLiftUi').lastElementChild.textContent = liftUiText(lift.ui_clients);
-  const link = liftLink(lift.lift_ip);
-  $('bLiftLink').style.display = link ? '' : 'none';
-  if (link) {
-    $('bLiftLink').href = link.href;
-    $('bLiftLink').textContent = link.text;
-  }
-  $('bFake').style.display = state.fake ? '' : 'none';
+  /* ヘッダ（状態の札・下段の異常・画面名称・偽物の帯） */
+  if (typeof renderHeader === 'function') renderHeader(state, stale);
 
-  const power = powerText(state.power);
-  $('bPower').classList.toggle('show', power !== null);
-  $('bPower').textContent = power || '';
+  /* 高さ（床から）と天井まで */
+  const base = baseMm(current_settings);
+  $('height').innerHTML = heightDisplayText(base, lift);
+  const marginValue = current_settings ? Number(current_settings.ceiling_margin_mm) : NaN;
+  // 有限でないときだけ既定（0 を落とす `|| 500` はしない）
+  const gap = ceilGapText(state, Number.isFinite(marginValue) ? marginValue : 500);
+  const ceilGap = $('ceilGap');
+  ceilGap.className = `sub${gap.warn ? ' warn' : ''}`;
+  ceilGap.innerHTML = `天井まで <b>${gap.text}</b>`;
+  $('liftSpeed').textContent = liftSpeedText(lift);
 
-  $('osdH').textContent = heightText(lift);
+  /* 映像の OSD */
   $('osdP').textContent = `ピッチ ${Number(state.pitch_deg).toFixed(1)}°`;
-  $('cP').textContent = `↕ ${Math.round(Number(state.pitch_deg))}°`;
-  const yaw = yawText(state.yaw_deg);
-  $('osdY').textContent = `ヨー ${yaw}`;
+  $('osdY').textContent = `ヨー ${yawText(state.yaw_deg)}`;
+  $('osdZ').textContent = `${Number(state.zoom).toFixed(1)}×`;
   const yawHomeLine = [yawHomeText(state.yaw_home), yawLineText(state.yaw_line, state.yaw_line_raw)].filter(Boolean).join(' ');
-  $('osdYawHome').style.display = yawHomeLine ? '' : 'none';
-  $('osdYawHome').textContent = yawHomeLine;
-  const busy = busyText(state.busy_label);
-  $('osdBusy').style.display = busy !== null ? '' : 'none';
-  $('osdBusy').textContent = busy || '';
+  // 視点リセットで「原点を取り直しました」を 3 秒（この画面が `MOVING` を見ていたときだけ。ui-th §3）
+  const vr = state.view_reset || null;
+  if (vr && vr.status === 'MOVING') vr_was_moving = true;
+  if (vr && vr.status === 'DONE' && vr.rehomed === true && vr_was_moving) {
+    vr_home_until = nowMs() + 3000;
+    vr_was_moving = false;
+  }
+  if (!vr || vr.status === 'DONE' || vr.status === 'CANCELLED' || vr.status === 'FAILED') vr_was_moving = false;
+  // DONE で rehomed の 3 秒間は「原点を取り直しました」を出す（原点取りの表示より優先。ui-th §3）
+  const homeText = nowMs() < vr_home_until ? '原点を取り直しました' : yawHomeLine;
+  const osdHome = $('osdHome');
+  osdHome.style.display = homeText ? '' : 'none';
+  osdHome.textContent = homeText || '';
+  $('padC').textContent = `↕ ${Math.round(Number(state.pitch_deg))}°`;
 
-  // 注意の帯は 1 本（物理ボタンの注意と腕の警告を並べる。ヘッダを伸ばさない）
-  const note = [buttonNoteText(lift.owner), armHomeText(lift, state.arm) || armText(state.arm)].filter(Boolean).join(' ／ ') || null;
-  $('buttonNote').className = note ? 'stopbar top show' : 'stopbar top';
-  $('buttonNote').textContent = note || '';
+  /* 省電力の重ね表示 */
+  const power = powerText(state.power);
+  $('powerCover').classList.toggle('show', power !== null);
+
+  /* 設定の「端末と接続」区分の値は state から常に新しい値で出す（renderHeader と一緒に呼ばれる） */
+  if (typeof updateConnPane === 'function') updateConnPane(state);
 
   // 目標の高さへ・下端への着き／着かなかったは `state.lift_goto` から出す
   if (state.lift_goto && state.lift_goto.id === goto_id) goto_seen = true;
   if (goto_id && goto_seen && liftGotoFinished(state.lift_goto, goto_id)) endGoto(false);
-  $('gotoStop').style.display = goto_id ? '' : 'none';
-  $('gotoTargetBtn').disabled = lift.height_ok === false;
-  $('gotoBottomBtn').disabled = lift.bottom === true;
 
   let reason = reasonText(state.reason);
   const lg = state.lift_goto;
@@ -789,39 +1299,71 @@ function render() {
   // それとは違う新しい理由（たとえば ARM_LINK）に変わっていたら、そちらを出す
   const gotoReasons = ['ARRIVED', 'BOTTOM', 'CMD_STOP', 'NONE', null, undefined];
   if ((lgText || lgPreText) && gotoReasons.includes(state.reason)) reason = lgText || lgPreText;
-  const bar = $('stopbar');
+  const band = $('band');
   if (reason) {
-    bar.className = `stopbar show${reason.cls === 'ng' ? ' ng' : reason.cls === 'ok' ? ' ok' : ''}`;
-    bar.textContent = reason.text;
+    band.className = `band show${reason.cls === 'ng' ? ' ng' : reason.cls === 'ok' ? ' ok' : ''}`;
+    band.textContent = reason.text;
   } else {
-    bar.className = 'stopbar';
+    band.className = 'band';
   }
 
-  if (lift.dir === 'up' || lift.dir === 'down') $('liftState').textContent = liftStateText(lift);
-  else $('liftState').textContent = lift.bottom ? '停止中・下端' : '停止中';
+  /* 「停止する │ 目標の高さへ」のトグルは専用の描画で毎回計算する（入力欄の今の値で判定） */
+  if (typeof renderGotoToggle === 'function') renderGotoToggle(state, stale);
 
-  document.querySelector('[data-axis=lift_up]').classList.toggle('blocked', holdBlocked(state, 'lift_up'));
-  document.querySelector('[data-axis=lift_down]').classList.toggle('blocked', holdBlocked(state, 'lift_down'));
+  /* 上昇・下降のボタンの薄くする判定 */
+  const upBlocked = holdBlocked(state, 'lift_up');
+  const downBlocked = holdBlocked(state, 'lift_down');
+  const upBtn = document.querySelector('button[data-axis=lift_up]');
+  const downBtn = document.querySelector('button[data-axis=lift_down]');
+  if (upBtn) {
+    upBtn.classList.toggle('dis', upBlocked);
+    upBtn.dataset.why = upBlocked ? (lift.link !== 'ok' ? '昇降部と切断' : '天井が近いため上昇できません') : '';
+  }
+  if (downBtn) {
+    downBtn.classList.toggle('dis', downBlocked);
+    downBtn.dataset.why = downBlocked ? '下端です' : '';
+  }
+
+  /* 十字・スティックの無効化（カメラモジュールと切断・Arduino 応答なし） */
+  const camBlocked = stale || state.reason === 'IO_LOST';
+  const camWhy = stale ? 'カメラモジュールと切断' : 'Arduino 応答なし';
+  document.querySelectorAll('#pad .hold').forEach((button) => {
+    button.classList.toggle('dis', camBlocked);
+    button.dataset.why = camBlocked ? camWhy : '';
+  });
+  const stickEl = $('stick');
+  stickEl.classList.toggle('dis', camBlocked);
+  stickEl.dataset.why = camBlocked ? camWhy : '';
+  const vrBtn = $('viewReset');
+  vrBtn.classList.toggle('dis', camBlocked);
+  vrBtn.dataset.why = camBlocked ? camWhy : '';
 
   // 高さのゲージ。上端が設定されたら上端の線と満量に使う
-  // 昇降部が上端の高さを返さないことがある。値があるときだけ上端の線と満量に使う
   const hasTop = isFinite(Number(lift.top_mm)) && lift.top_mm !== null && Number(lift.top_mm) > 0;
   const full = hasTop ? Number(lift.top_mm) : lift_gauge_full_mm;
   const height = lift.height_ok === false ? 0 : Number(lift.height_mm) || 0;
-  $('gFill').style.height = `${Math.min(100, Math.max(0, (height / full) * 100))}%`;
-  $('gTop').style.display = hasTop ? '' : 'none';
-  if (hasTop) $('gTop').style.bottom = `${Math.min(100, Math.max(0, (Number(lift.top_mm) / full) * 100))}%`;
+  const gauge = $('gauge');
+  gauge.querySelector('.fill').style.height = `${Math.min(100, Math.max(0, (height / full) * 100))}%`;
+  const ceilEl = gauge.querySelector('.ceil');
+  const ceiling = state.ceiling || {};
+  if (isFinite(Number(ceiling.mm)) && ceiling.mm !== null) {
+    const margin = current_settings ? Number(current_settings.ceiling_margin_mm) || 500 : 500;
+    const pos = (height + Number(ceiling.mm) - margin) / full * 100;
+    ceilEl.style.display = '';
+    ceilEl.style.bottom = `${Math.min(100, Math.max(0, pos))}%`;
+  } else {
+    ceilEl.style.display = 'none';
+  }
 
   // 倍率は `state.zoom` からだけ取る（画面が覚えない。spec §1.5）
   $('zLvl').textContent = `${Number(state.zoom).toFixed(1)}×`;
-  $('zIn').disabled = Number(state.zoom) >= zoom_max;
-  $('zOut').disabled = Number(state.zoom) <= 1;
 }
 
 /** `ui_tick_ms` ごとに見直す。「接続切れ」と再接続だけ */
 function tick() {
   const stale = stateStale(last_state_at_ms, nowMs(), ui_state_timeout_ms);
-  $('bWs').style.display = stale ? '' : 'none';
+  const pill = $('statePill');
+  if (stale && pill && typeof renderHeader === 'function' && last_state) renderHeader(last_state, true);
   if (current_settings === null) loadSettings();
   if (!socket) connect();
 }
@@ -832,6 +1374,20 @@ function initApp() {
   sliders = {lift_up: $('sUp'), lift_down: $('sDown'), pitch: $('sPitch'), yaw: $('sYaw')};
   outs = {lift_up: $('oUp'), lift_down: $('oDown'), pitch: $('oPitch'), yaw: $('oYaw')};
 
+  /* 固定論理キャンバスの拡大（向きは画面の縦横で選ぶ。resize で計り直す） */
+  applyFit();
+  addEventListener('resize', applyFit);
+
+  /* 端末ごとの設定（`localStorage`。ui-th §5）。読めないときは既定 */
+  try {
+    cam_control = readCamControl(window.localStorage);
+    pitch_invert = readPitchInvert(window.localStorage);
+  } catch (error) {
+    cam_control = 'stick';
+    pitch_invert = false;
+  }
+  if (typeof applyCtlClass === 'function') applyCtlClass();
+
   for (const key of Object.keys(sliders)) {
     sliders[key].addEventListener('input', (event) => {
       if (!current_speeds) current_speeds = {};
@@ -839,10 +1395,22 @@ function initApp() {
       outs[key].textContent = formatSpeed(event.target.value, unitOf(key));
     });
   }
+  /* 入力欄の今の値で「目標の高さへ」の押せるかを毎回計算する（ui-th §1.4） */
+  $('gotoTarget').addEventListener('input', () => { if (last_state) render(); });
   bindHoldButtons();
-  $('gotoTargetBtn').addEventListener('click', () => startGoto('target'));
-  $('gotoBottomBtn').addEventListener('click', () => startGoto('bottom'));
-  $('gotoStop').addEventListener('click', () => endGoto(true));
+  bindStick();
+  $('gotoGo').addEventListener('click', () => {
+    if ($('gotoGo').classList.contains('dis')) { showWhy($('gotoGo')); return; }
+    startGoto('target');
+  });
+  $('gotoBottom').addEventListener('click', () => {
+    if ($('gotoBottom').classList.contains('dis')) { showWhy($('gotoBottom')); return; }
+    startGoto('bottom');
+  });
+  $('gotoStop').addEventListener('click', () => {
+    if ($('gotoStop').classList.contains('dis')) { showWhy($('gotoStop')); return; }
+    endGoto(true);
+  });
 
   const zoom = (delta) => {
     const current = last_state ? Number(last_state.zoom) : 1;
@@ -852,22 +1420,45 @@ function initApp() {
   $('zOut').addEventListener('click', () => zoom(-zoom_step));
   $('zLvl').addEventListener('click', () => zoom(0));
 
-  $('toggleGuide').addEventListener('click', () => {
+  $('guideBtn').addEventListener('click', () => {
     const guide = $('guide');
     guide.style.display = guide.style.display === 'none' ? '' : 'none';
+    $('guideBtn').classList.toggle('on', guide.style.display !== 'none');
   });
 
+  /* 画面の切り替え（設定は重ねる窓ではなく画面。spec §0.1） */
   $('openSettings').addEventListener('click', () => {
-    openSettingsOverlay(current_settings || {}, (last_state && last_state.provisional) || []);
+    if (typeof showSettingsScreen === 'function') showSettingsScreen();
+    $('scMain').classList.remove('show');
+    $('scSet').classList.add('show');
+    $('screenName').textContent = '設定';
   });
-  // 設定画面が保存できたときにスライダーを初期値から作り直す（spec §1）
+  $('setBack').addEventListener('click', () => {
+    $('scSet').classList.remove('show');
+    $('scMain').classList.add('show');
+    $('screenName').textContent = 'カメラ';
+  });
+  /* 設定画面が保存できたときにスライダーを初期値から作り直す（spec §1） */
   document.addEventListener('hve_settings_saved', (event) => {
     current_settings = event.detail;
     applySettings(event.detail);
   });
 
-  // ヨーの原点を取り直す（原点を捨てて探し直す。ss が動かしている間に押しても拒否しない）
-  $('yawRehome').addEventListener('click', () => send(yawRehomeMessage()));
+  /* 昇降部の画面を新しいタブで開く。IP が分からなければ押せない */
+  $('liftLink').addEventListener('click', () => {
+    const link = last_state && last_state.lift ? liftLink(last_state.lift.lift_ip) : null;
+    if (!link) { showWhy($('liftLink')); return; }
+    window.open(link.href, '_blank', 'noopener');
+  });
+
+  /* 視点リセット（倍率 1 倍・ピッチ水平・ヨーを前へ戻し、原点も取り直す。ui-th §3）。
+     画面から送る。`yaw_rehome` は画面からは送らない（受け付けは残す）。 */
+  $('viewReset').addEventListener('click', () => {
+    if ($('viewReset').classList.contains('dis')) { showWhy($('viewReset')); return; }
+    vr_was_moving = false;
+    vr_home_until = 0;
+    send(viewResetMessage());
+  });
 
   // 静止画は hve_video へ直接取りに行くので、カメラ部には `touch` で操作を知らせる
   $('snapBtn').addEventListener('click', () => {
@@ -875,37 +1466,37 @@ function initApp() {
     openSnapshot();
   });
   // 省電力の重ね表示を押したら操作に戻す（戻す操作はそのまま効く。DetailedDesign-power.md §6）
-  $('bPower').addEventListener('click', () => send(touchMessage()));
+  $('powerCover').addEventListener('click', () => send(touchMessage()));
   $('snapClose').addEventListener('click', closeSnapshot);
   bindSnapshotZoom();
   $('snapImage').addEventListener('load', () => {
     applySnapView();
     $('snapImage').style.visibility = 'visible';
-    $('snapMsg').style.display = 'none';
+    $('snapMsg').classList.remove('show');
   });
   $('snapImage').addEventListener('error', () => {
     $('snapImage').style.visibility = 'hidden';
     $('snapMsg').textContent = '静止画を取得できません';
-    $('snapMsg').style.display = '';
+    $('snapMsg').classList.add('show');
   });
 
   const image = $('videoImage');
-  // フレームが来た!: `ready` を付けて「映像がありません」を消す
+  // フレームが来た!: 映像を見せて「映像がありません」を消す
   image.addEventListener('load', () => {
-    image.classList.add('ready');
+    image.style.visibility = 'visible';
     $('nosig').classList.remove('show');
   });
   // 取れなかった!: `<img>` を見せず「映像がありません」を出す（取り直しは probeStream）
   image.addEventListener('error', () => {
-    image.classList.remove('ready');
+    image.style.visibility = 'hidden';
     $('nosig').classList.add('show');
   });
 
   // ページが隠れたとき（タブを切り替えた）と、ページを閉じたときに離す
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { endHold(); endGoto(false); }
+    if (document.hidden) { endHold(); endGoto(false); endLook(); }
   });
-  addEventListener('pagehide', () => { endHold(); endGoto(false); });
+  addEventListener('pagehide', () => { endHold(); endGoto(false); endLook(); });
 
   loadSettings();
   connect();
@@ -916,8 +1507,10 @@ if (typeof document !== 'undefined') initApp();
 
 if (typeof module === 'object' && module !== null) {
   module.exports = {
-    holdMessage, releaseMessage, zoomMessage, touchMessage, powerText, yawRehomeMessage, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
+    holdMessage, releaseMessage, lookMessage, releaseLookMessage, viewResetMessage, lookCurve, stickLook, padLook, readCamControl, readPitchInvert,
+    floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
+    ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
   };
