@@ -1,55 +1,71 @@
 // 使い方: node check_noscroll.js <index.html のパス or http://...>
 //   playwright が require できないときは PLAYWRIGHT_PATH=<.../node_modules/playwright> を付ける。
-//   ブラウザは既定で /usr/bin/google-chrome（CHROME_PATH で変更）。
-//   17 の画面サイズ × 5 状態で、ページ・要素のスクロールと中身のはみ出し、操作部品の画面外・カード外・小さすぎを検出する。
-// モックアップが、どの画面サイズ・状態でもスクロールせず、主要部品がはみ出さないかを検査する
+//   ブラウザは CHROME_PATH があればそれ、無ければ playwright 同梱の Chromium。
+// 2026-12-05 版（Spec-ui.md §0.1）: 画面は決まった大きさ（横長 1280×720・縦長 960×1280）で描いて拡大するので、
+//   端末の大きさは見ない。横長・縦長 × 3 つの画面（カメラ・昇降部・設定〈区分ごと〉）× いくつかの状態で、
+//   ・#app の中のスクロール・中身のはみ出し
+//   ・押す部品がカード（.card・.main・.secbody・.lcol・.rcol）の外へはみ出す
+//   ・押す部品が 56 論理 px より小さい（映像の道具・十字の中央の表示を除く）
+//   を検出する。モックアップ専用の操作帯（#mockbar）は対象外。
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const target = process.argv[2];
 const url = /^https?:/.test(target) ? target : 'file://' + require('path').resolve(target);
-const sizes = [[360,640],[375,667],[390,844],[430,932],[768,1024],[810,1080],[1024,1366],
-               [640,360],[667,375],[844,390],[932,430],[1024,600],[1024,768],[1280,800],[1366,768],[1920,1080],[2560,1440]];
-const states = ['', '?h=1100&ceil=stale&hold=lift_up&zoom=4', '?settings=1', '?mock=1', '?snap=1&zoom=2', '?power=1', '?yawzero=1&yaw=-123.4&busy=1'];
+const orients = ['land', 'port'];
+const screens = ['cam', 'lift'];
+const states = ['normal', 'goto', 'link', 'ws', 'ceilNear', 'power', 'arm', 'meas', 'yawFail'];
 (async () => {
-  const b = await chromium.launch({executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome'});
+  const opt = process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {};
+  const b = await chromium.launch(opt);
+  const p = await b.newPage({viewport: {width: 1400, height: 1400}});
   let fail = 0, n = 0;
-  for (const [w,h] of sizes) for (const st of states) {
-    const p = await b.newPage({viewport:{width:w,height:h}});
-    await p.goto(url + st); await p.waitForTimeout(150);
-    const r = await p.evaluate(() => {
-      const bad = [];
-      const de = document.documentElement;
-      if (de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1) bad.push(`page ${de.scrollWidth}x${de.scrollHeight}`);
-      // スクロールしうる要素・中身がはみ出している要素
-      for (const el of document.querySelectorAll('*')) {
-        const cs = getComputedStyle(el);
-        if (cs.display === 'none') continue;
-        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) bad.push('scrollable ' + (el.id || el.className));
-        // 中身が枠からはみ出している（重なって見えなくなる）。入力欄・SVG・html/body は除く
-        // overflow:clip はスクロール領域にならない「意図した切り取り」（ズームした映像の枠）なので対象外
-        if (cs.overflowX === 'clip' && cs.overflowY === 'clip') continue;
-        if (!['INPUT','HTML','BODY','svg','g','rect','text','circle','SCRIPT','STYLE','HEAD'].includes(el.tagName) && el.clientHeight > 0 &&
-            (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) bad.push(`overflow ${el.tagName}.${el.id || el.className} ${el.scrollWidth}x${el.scrollHeight}>${el.clientWidth}x${el.clientHeight}`);
-      }
-      // 見えているべき部品が、表示領域・自分のカードの中に収まっているか（大きさの下限つき）
-      const must = [...document.querySelectorAll('.hold, input[type=range], #openSettings, .zoombtn')];
-      const ov = document.querySelector('.overlay.show');
-      if (ov) must.push(...ov.querySelectorAll('input, button'));
-      const pop = document.querySelector('.mockpop.show'); if (pop) must.push(...pop.querySelectorAll('button'));
-      for (const el of must) {
-        const rc = el.getBoundingClientRect();
-        const name = el.id || el.dataset.axis || el.dataset.mock || el.dataset.f || el.textContent.trim().slice(0,8);
-        if (rc.top < -0.5 || rc.left < -0.5 || rc.bottom > innerHeight + 0.5 || rc.right > innerWidth + 0.5) bad.push('offscreen ' + name);
-        const box = el.closest('.card, .sheet, .mockpop, .video');
-        if (box) { const bc = box.getBoundingClientRect(); if (rc.bottom > bc.bottom + 0.5 || rc.right > bc.right + 0.5) bad.push('clipped ' + name); }
-        if (el.classList.contains('hold') && (rc.height < 32 || rc.width < 32)) bad.push(`small ${name} ${rc.width|0}x${rc.height|0}`);
-      }
-      return bad;
-    });
+  const check = async (label) => {
     n++;
-    if (r.length) { fail++; console.log(`NG ${w}x${h} ${st||'(通常)'}: ${[...new Set(r)].join(', ')}`); }
-    await p.close();
+    await p.waitForTimeout(120);
+    const bad = await p.evaluate(() => {
+      const out = [];
+      const app = document.getElementById('app');
+      const k = app.getBoundingClientRect().width / app.offsetWidth;
+      for (const el of app.querySelectorAll('*')) {
+        const cs = getComputedStyle(el);
+        if (el.offsetParent === null && cs.position !== 'fixed') continue;
+        if (['svg', 'g', 'polygon', 'rect', 'text', 'circle', 'line', 'INPUT', 'OUTPUT'].includes(el.tagName)) continue;
+        if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && el.scrollHeight > el.clientHeight + 1) out.push('scrollable ' + (el.id || el.className));
+        if (cs.overflow !== 'visible' && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1 && !el.closest('.osd')) out.push('overflow ' + (el.id || el.className) + ` ${el.scrollHeight}>${el.clientHeight}`);
+      }
+      const boxes = [...app.querySelectorAll('.card, .main, .secbody, .lcol, .rcol, .seclist, #hdr')].filter(c => c.offsetParent !== null);
+      for (const x of app.querySelectorAll('button, input')) {
+        if (x.offsetParent === null || x.closest('.why')) continue;
+        const q = x.getBoundingClientRect();
+        const box = boxes.filter(c => c.contains(x)).pop();
+        if (box) { const r = box.getBoundingClientRect(); if (q.bottom > r.bottom + 1 || q.right > r.right + 1 || q.top < r.top - 1 || q.left < r.left - 1) out.push('outside ' + (x.id || x.textContent.trim().slice(0, 12))); }
+        const small = x.matches('input[type=range], input[type=checkbox], input[type=radio], .snapclose');
+        if (!small && q.height / k < 55.5) out.push(`small ${x.id || x.textContent.trim().slice(0, 12)} ${Math.round(q.height / k)}`);
+      }
+      return out;
+    });
+    if (bad.length) { fail++; console.log('NG', label, bad.slice(0, 8).join(' | ')); }
+  };
+  await p.goto(url);
+  for (const o of orients) {
+    await p.click(`#mOrient [data-v=${o === 'land' ? 'land' : 'port'}]`);
+    for (const sc of screens) {
+      await p.click(`#mScreen [data-v=${sc}]`);
+      for (const st of states) {
+        await p.click(`#mState [data-v=${st}]`);
+        await p.click(`#mScreen [data-v=${sc}]`);   // 測定機構の確認は昇降部の画面へ移るので戻す
+        await check(`${o} ${sc} ${st}`);
+      }
+      await p.click('#mState [data-v=normal]');
+      // 設定の区分ごと
+      await p.click(`#${sc === 'cam' ? 'scCam' : 'scLift'} [data-go=set]`);
+      for (const sec of await p.$$eval('#secList button', bs => bs.filter(x => x.offsetParent !== null).map(x => x.dataset.sec))) {
+        await p.click(`#secList [data-sec=${sec}]`);
+        await check(`${o} ${sc} settings ${sec}`);
+      }
+      await p.click('#setBack');
+    }
   }
-  console.log(`${n - fail}/${n} OK`);
+  console.log(`${n - fail}/${n} 通過`);
   await b.close();
   process.exit(fail ? 1 : 0);
 })();

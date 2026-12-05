@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>hve 操作画面 案モックアップ（th-system の UI に合わせる）</title>
+<style>
+/* ============================================================
+   案モックアップ（検討用。正本の docs/plan/spec/mockup/index.html とは別物）。
+   th-system の WebUI（th-system docs/plan/spec/Spec-webui.md 2026-11-27 版・
+   th_ws/web_ui/src/shell/theme.css）にヘッダ・色・大きさ・画面の型をすべて合わせた案。
+   検討メモは ui-header.md。
+   外部リソースを一切読み込まない（th-rpi-ap 配下にインターネットが無いため）。
+   ============================================================ */
+:root{
+  --bg:#f4f6f9; --panel:#ffffff; --inset:#eef1f5;
+  --ctrl:#e6eaf0; --ctrl-hi:#d5dbe4; --ctrl-on:#5b6675;
+  --bd:#d7dde5; --bd-hi:#b9c2ce;
+  --tx:#161b22; --mut:#4f5866; --dim:#8d95a1;
+  --brand:#1f4f96; --brand-dk:#163d75;
+  --hdr-row2:#d1d7e0; --hdr-row2-bd:#b9c2ce;
+  --ok:#1f7a35; --ok-lt:#5cc477;
+  --stop:#161b22;
+  --jis-y:#ffd100; --warn-tx:#5c4700;
+  --estop:#b71c1c; --estop-bg:#ffd100;
+  --sel-bg:#5b6675; --sel-tx:#ffffff;
+  --mock:#8e5bd0;
+  --r:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#000;color:var(--tx);font-size:16px;overflow:hidden;
+  font-family:system-ui,-apple-system,'Segoe UI','Hiragino Sans','Noto Sans JP',sans-serif;
+  -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;touch-action:manipulation}
+input{font:inherit}
+
+/* ---------- 案モックアップ専用の操作帯（実装の画面には無い） ---------- */
+#mockbar{position:fixed;left:0;right:0;top:0;height:40px;z-index:1000;display:flex;align-items:center;gap:6px;
+  padding:0 8px;background:#1a1426;border-bottom:1px dashed var(--mock);color:#d7c2f3;font-size:13px;overflow-x:auto;white-space:nowrap}
+#mockbar b{margin-right:4px}
+#mockbar .grp{display:flex;gap:2px;align-items:center;margin-right:8px}
+#mockbar button{padding:3px 8px;border-radius:5px;border:1px solid #5a3f80;background:#2a1f3d;color:#d7c2f3;font-size:12px}
+#mockbar button.on{background:#7a55b0;color:#fff}
+
+/* ---------- 固定論理キャンバス（th-system と同じ: 横長 1280×720・縦長 960×1280 を等倍で拡大） ---------- */
+#stage{position:fixed;left:0;right:0;top:40px;bottom:0;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+#app{position:relative;flex:0 0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--tx);
+  width:1280px;height:720px;transform-origin:center center}
+#app.portrait{width:960px;height:1280px}
+
+/* ================= ヘッダ（th-system と同じ px。上段 48・下段 86 の計 134） ================= */
+#hdr{flex:0 0 auto;z-index:100;position:relative;height:134px;display:flex;flex-direction:column;
+  background:var(--hdr-row2);color:#fff;border-bottom:2px solid var(--brand-dk)}
+#hdr .row1{height:48px;flex:none;display:flex;align-items:center;padding:0 14px;min-width:0;background:var(--brand)}
+#app.dev #hdr .row1{background:#7a5312}
+#logo{height:30px;flex:none;margin-right:8px;background:#fff;border-radius:6px;padding:3px 6px}
+#logo img{height:100%;display:block}
+.proj{flex:none;font-size:14px;font-weight:700;line-height:1.2}
+.proj small{display:block;font-size:13px;font-weight:400;color:#cfdcf0}
+#screenName{flex:0 1 auto;min-width:0;margin-left:16px;font-size:26px;font-weight:800;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+#devPill{flex:none;display:none;margin-left:8px;font-size:15px;font-weight:700;padding:3px 10px;border-radius:999px;background:#fff;border:1px solid #111;color:#111}
+#app.dev #devPill{display:inline-block}
+#statePill{flex:none;margin-left:8px;font-size:18px;font-weight:800;padding:3px 12px;border-radius:4px;background:#fff;color:var(--tx);white-space:nowrap}
+#statePill[data-tone="go"]{background:var(--ok);color:#fff;box-shadow:inset 0 0 0 2px #fff}
+#statePill[data-tone="warn"]{background:var(--jis-y);color:var(--tx)}
+#statePill:empty{display:none}
+/* 下段: 異常のときだけ出す（正常は空）。右は非常停止の場所を空けておく（ユーザー決定 2026-12-03） */
+#hdr .row2{flex:1;display:flex;align-items:stretch;min-height:0;border-bottom:1px solid var(--hdr-row2-bd);padding-right:var(--estop-plate-w)}
+#app{--estop-w:max(330px,26%)}
+#app.portrait{--estop-w:47%}
+#hdr{--estop-plate-w:calc(var(--estop-w) + 12px)}
+#faultBox{flex:1 1 auto;display:flex;align-items:stretch;min-width:0;color:var(--tx)}
+.al{display:flex;align-items:center;gap:10px;padding:0 16px;font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.al svg{width:24px;height:24px;flex:none}
+.al.ab{background:var(--jis-y);color:#161b22}
+.al.em{background:#b71c1c;color:#fff}
+.al.past{font-size:16px;font-weight:600;color:var(--mut)}
+.al.blink{flex:none}
+@media (prefers-reduced-motion:no-preference){.al.blink{animation:abBlink 1s steps(1,end) infinite}}
+@keyframes abBlink{50%{opacity:.15}}
+/* 非常停止の場所（空き）。案モックアップでだけ点線で場所を示す */
+#hdr .estop-slot{position:absolute;right:0;top:48px;height:86px;width:var(--estop-plate-w);padding:5px 6px;display:flex}
+#hdr .estop-slot .hint{flex:1;border:1px dashed #9aa3b0;border-radius:8px;display:flex;align-items:center;justify-content:center;
+  color:#8d95a1;font-size:15px;text-align:center;line-height:1.3}
+#app.nohint #hdr .estop-slot .hint{visibility:hidden}
+/* 将来案: th-system の画面へ戻って非常停止する（直接は止めない。HD-1）。非常停止と同じ赤に黄の地にしない */
+#thEstop{display:none;flex:1;border:3px solid #111;border-radius:8px;background:#fff;color:#111;font-size:20px;font-weight:800;
+  line-height:1.2;align-items:center;justify-content:center;gap:10px}
+#thEstop .tag{font-size:15px;font-weight:700;padding:2px 8px;background:#b71c1c;color:#fff;border-radius:4px}
+#app.future #thEstop{display:flex}
+#app.future #hdr .estop-slot .hint{display:none}
+
+/* ================= 本文 ================= */
+#body{flex:1 1 auto;min-height:0;position:relative;display:flex;flex-direction:column;padding:10px 12px 12px;gap:10px}
+/* 自律で動いている間（目標の高さへ・下端へ）、本文の縁を緑の枠で囲んで点滅（th-system §3.3.5） */
+#body::after{content:'';position:absolute;inset:0;border:6px solid var(--ok);pointer-events:none;display:none;z-index:5}
+#app.auto #body::after{display:block}
+@media (prefers-reduced-motion:no-preference){#app.auto #body::after{animation:abBlink 1s steps(1,end) infinite}}
+.screen{display:none;flex:1;min-height:0;flex-direction:column;gap:10px}
+.screen.show{display:flex}
+
+/* 左上の操作バー（th-system の型と同じ場所） */
+.opbar{flex:none;display:flex;gap:10px;align-items:center}
+.tool{min-height:56px;padding:0 20px;border-radius:var(--r);border:2px solid var(--bd-hi);background:var(--panel);font-size:18px;font-weight:700}
+.tool:active{background:var(--sel-bg);color:var(--sel-tx)}
+.tool.back{border-radius:999px 8px 8px 999px;padding-left:24px}   /* 「戻る」は片側だけ丸（th-system §3.3.7） */
+.tool.on{background:var(--sel-bg);color:var(--sel-tx);border-color:var(--sel-bg)}
+
+/* 走らせる型: 主表示を左、右列を右 */
+.run{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 500px;gap:12px}
+#app.portrait .run{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,500px) auto}
+.lcol{min-height:0;min-width:0;display:flex;flex-direction:column;gap:10px}
+.lcol .main{flex:1}
+.main{position:relative;min-height:0;min-width:0;border-radius:var(--r);overflow:hidden;border:1px solid var(--bd-hi)}
+.rcol{min-height:0;display:flex;flex-direction:column;gap:10px}
+
+/* 映像 */
+.video{background:#000}
+.video svg.scene{position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 50%}
+.osd{position:absolute;left:8px;top:8px;display:flex;gap:6px;flex-wrap:wrap;right:200px}
+.osd span{background:rgba(0,0,0,.62);color:#fff;padding:2px 9px;border-radius:4px;font-size:15px;font-variant-numeric:tabular-nums}
+.vtools{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;align-items:flex-end}
+.vtools .zoom{display:flex;flex-direction:column;gap:6px}
+.vbtn{min-width:56px;min-height:56px;padding:0 12px;border-radius:var(--r);border:2px solid #9aa3b0;background:rgba(255,255,255,.92);color:var(--tx);font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.vbtn.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
+.guide{position:absolute;inset:0;pointer-events:none}
+.guide .h,.guide .v{position:absolute;background:rgba(255,255,255,.5)}
+.guide .h{left:0;right:0;top:50%;height:1px}.guide .v{top:0;bottom:0;left:50%;width:1px}
+.guide .box{position:absolute;left:25%;top:25%;width:50%;height:50%;border:1px dashed rgba(255,255,255,.45)}
+.nosig{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#aab;background:#0b0c0f;font-size:18px}
+.nosig.show{display:flex}
+/* 止めた理由の帯（th-system W-3 の帯。主表示の下端。注意の黄） */
+.band{position:absolute;left:0;right:0;bottom:0;display:none;align-items:center;gap:10px;padding:10px 16px;background:var(--jis-y);color:#161b22;font-size:18px;font-weight:800;z-index:2}
+.band svg{width:24px;height:24px;flex:none}
+.band.show{display:flex}
+.video .band.show ~ .vtools{bottom:56px}
+/* 省電力: 映像の上に重ねる（押すと戻る） */
+.powercover{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(20,24,30,.8);color:#fff;font-size:20px;font-weight:700;z-index:3}
+.powercover.show{display:flex}
+.powercover small{font-size:16px;font-weight:400;color:#ccd}
+
+/* 右列の部品 */
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:10px 12px;min-width:0}
+.readout{flex:none;display:flex;align-items:baseline;gap:18px;font-variant-numeric:tabular-nums}
+.readout .big{font-size:30px;font-weight:800}
+.readout .big .cap{display:block;font-size:15px;font-weight:600;color:var(--mut)}
+.readout .big small{font-size:16px;font-weight:600;color:var(--mut);margin-left:4px}
+.readout .sub{font-size:16px;color:var(--mut)}
+.readout .sub b{color:var(--tx)}
+.readout .sub.warn b{background:var(--jis-y);padding:0 6px;border-radius:3px}
+/* 停止│目標の高さへ のトグル（th-system §3.3.2。高さ 68。押せる側だけ塗る） */
+.goto{flex:none;display:flex;gap:10px;align-items:stretch}
+.goto label{display:flex;flex-direction:column;justify-content:center;font-size:15px;color:var(--mut);gap:2px}
+.goto input{width:130px;height:56px;padding:0 10px;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:22px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.toggle{flex:1;display:flex;height:68px;border-radius:999px;border:2px solid var(--bd-hi);overflow:hidden;background:#fff}
+.toggle button{flex:1;font-size:19px;font-weight:800;color:var(--tx)}
+.toggle button + button{border-left:2px solid var(--bd-hi)}
+.toggle .stopside.can{background:var(--stop);color:#fff}
+.toggle .goside.can{background:var(--ok);color:#fff}
+@media (prefers-reduced-motion:no-preference){.toggle .goside.can.next{animation:prompt 2.4s ease-in-out infinite}}
+@keyframes prompt{50%{filter:brightness(1.25)}}
+.toggle button:not(.can){color:#6b7380}
+/* 操作の 2 列（昇降｜カメラの向き） */
+.ops{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ops .card{display:flex;flex-direction:column;gap:8px;min-height:0}
+.ops h2{font-size:16px;font-weight:700;color:var(--mut);display:flex;justify-content:space-between;align-items:center}
+.lift{flex:1;min-height:0;display:grid;grid-template-columns:1fr 34px;gap:8px}
+.liftbtns{display:grid;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+/* 押している間だけ動くボタン（ホールド）: 塗らず太い縁。押している間は反転 */
+.hold{min-height:56px;border-radius:var(--r);border:3px solid #5b6675;background:#fff;font-size:20px;font-weight:800;touch-action:none;
+  display:flex;align-items:center;justify-content:center}
+.hold.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
+.gauge{position:relative;border-radius:6px;background:var(--inset);border:1px solid var(--bd-hi)}
+.gauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 5px 5px}
+.gauge .ceil{position:absolute;left:-4px;right:-4px;height:0;border-top:3px dashed #161b22}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,60px);gap:6px}
+.pad .c{display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--mut);background:var(--inset);border-radius:var(--r);font-variant-numeric:tabular-nums}
+.stickwrap{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.stick{position:relative;height:calc(100% - 26px);max-height:220px;aspect-ratio:1;max-width:100%;border-radius:50%;border:3px solid #5b6675;background:var(--inset);touch-action:none;flex:none}
+.stick::before,.stick::after{content:'';position:absolute;background:#c3cad4}
+.stick::before{left:50%;top:10px;bottom:10px;width:2px;margin-left:-1px}
+.stick::after{top:50%;left:10px;right:10px;height:2px;margin-top:-1px}
+.knob{position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:#fff;border:3px solid #5b6675;box-shadow:0 2px 4px #0003;z-index:1}
+.stick.on .knob{background:var(--sel-bg);border-color:var(--sel-bg)}
+.stick.dis{border-color:var(--bd-hi)} .stick.dis .knob{border-color:var(--bd-hi)}
+.stickval{flex:none;font-size:15px;color:var(--mut);font-variant-numeric:tabular-nums}
+#app.ctl-stick #pad{display:none}
+#app:not(.ctl-stick) #stickWrap{display:none}
+.slider{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:15px}
+.slider label{color:var(--mut)}
+.slider output{font-variant-numeric:tabular-nums;min-width:6.5em;text-align:right}
+input[type=range]{width:100%;height:32px;accent-color:#5b6675}
+/* 道具のボタン（角）。押せないときは塗りを外し枠と語を残す（th-system §3.3.3） */
+.btn{min-height:56px;padding:0 14px;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:17px;font-weight:700}
+.btn.go{border-radius:999px;background:var(--ok);color:#fff;border-color:var(--ok)}  /* 押すと動く＝緑・丸（出発するボタン） */
+.btn.dis,.hold.dis,.toggle button.dis{background:#fff !important;color:#6b7380 !important;border-color:var(--bd-hi) !important;animation:none !important}
+/* 押せない理由の吹き出し（ボタンのすぐ上。三角つき） */
+.why{position:absolute;z-index:50;background:#fff;border:3px solid var(--jis-y);border-radius:8px;padding:8px 12px;font-size:16px;font-weight:700;
+  box-shadow:0 4px 12px #0003;max-width:420px;pointer-events:none}
+.why::after{content:'';position:absolute;left:24px;bottom:-12px;border:10px solid transparent;border-top-color:var(--jis-y);border-bottom:0}
+
+/* 昇降部の画面の主表示: 高さの図と機器の状態 */
+.liftmain{background:var(--panel);display:grid;grid-template-columns:200px 1fr;gap:20px;padding:20px}
+.biggauge{position:relative;border-radius:8px;background:var(--inset);border:2px solid var(--bd-hi)}
+.biggauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 6px 6px}
+.biggauge .lbl{position:absolute;left:0;right:0;text-align:center;font-size:15px;color:var(--mut)}
+.stat{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;align-content:start;font-size:18px}
+.stat dt{color:var(--mut)}
+.stat dd{font-weight:700;font-variant-numeric:tabular-nums}
+.mark{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;font-size:16px;font-weight:900;margin-right:8px;vertical-align:-3px}
+.mark.ok{background:var(--ok);color:#fff}
+.mark.ng{background:var(--jis-y);color:#161b22;border-radius:4px}
+.mark.na{background:#d5dbe4;color:#4f5866}
+
+/* 見る・変える型（設定）: 左＝区分、右＝中身、下端の右に「保存」 */
+.lookchange{flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:12px}
+#app.portrait .lookchange{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+.seclist{display:flex;flex-direction:column;gap:8px}
+#app.portrait .seclist{flex-direction:row;flex-wrap:wrap}
+.seclist button{min-height:56px;padding:0 16px;text-align:left;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:17px;font-weight:700}
+.seclist button.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
+.secbody{display:flex;flex-direction:column;gap:12px;min-height:0;background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:16px}
+.secbody .pane{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
+.secbody .pane.show{display:flex}
+.secbody table{border-collapse:collapse;width:100%}
+.secbody th,.secbody td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--bd);font-size:16px}
+.secbody th{color:var(--mut);font-weight:600;font-size:15px}
+.secbody td input{width:100%;height:48px;padding:0 8px;border-radius:6px;border:2px solid var(--bd-hi);font-size:18px;text-align:right;font-variant-numeric:tabular-nums}
+.secbody .foot{margin-top:auto;display:flex;justify-content:flex-end;gap:10px;align-items:center}
+.secbody .when{font-size:15px;color:var(--mut)}
+.save{min-height:56px;padding:0 28px;border-radius:var(--r);border:3px solid #161b22;background:#fff;font-size:18px;font-weight:800}  /* 押しても動かない進む操作: 塗らず太い縁 */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:17px}
+.kv dt{color:var(--mut)}
+.kv dd{font-weight:700}
+.chk{display:flex;align-items:center;gap:10px;font-size:17px;min-height:56px}
+.chk input{width:28px;height:28px;accent-color:#5b6675}
+
+/* 窓（ヘッダの下だけを覆う。ヘッダは常に上） */
+.win{position:absolute;left:0;right:0;top:134px;bottom:0;background:rgba(20,24,30,.55);display:none;align-items:center;justify-content:center;z-index:60}
+.win.show{display:flex}
+.win .box{width:640px;max-width:92%;background:#fff;border-radius:12px;border-top:10px solid var(--jis-y);padding:22px 26px;display:flex;flex-direction:column;gap:14px}
+.win h1{font-size:24px;display:flex;align-items:center;gap:10px}
+.win h1 svg{width:30px;height:30px}
+.win p{font-size:18px}
+.win .act{display:flex;justify-content:flex-end}
+</style>
+</head>
+<body>
+
+<!-- 案モックアップ専用（実装の画面には無い） -->
+<div id="mockbar">
+  <b>案モックアップ</b>
+  <span class="grp" id="mScreen"><button data-v="cam" class="on">カメラモジュールの画面</button><button data-v="lift">昇降部の画面</button></span>
+  <span class="grp" id="mOrient"><button data-v="land" class="on">横長</button><button data-v="port">縦長</button></span>
+  <span class="grp" id="mState">
+    <button data-v="normal" class="on">平常</button>
+    <button data-v="goto">目標へ移動中</button>
+    <button data-v="bottom">下端にいる</button>
+    <button data-v="link">昇降部と切断</button>
+    <button data-v="ws">カメラモジュールと切断</button>
+    <button data-v="io">Arduino 応答なし</button>
+    <button data-v="ceilStale">天井が測れない</button>
+    <button data-v="ceilNear">天井が近い</button>
+    <button data-v="liftUi">昇降部の画面が操作中</button>
+    <button data-v="recent">直近の異常</button>
+    <button data-v="power">省電力中</button>
+    <button data-v="arm">測定機構の確認</button>
+  </span>
+  <span class="grp"><button id="mTop" class="on">上端の検知なし</button><button id="mFake">偽物のモード</button><button id="mFuture">将来案: TH で非常停止</button><button id="mHint" class="on">空きの枠を見せる</button></span>
+</div>
+
+<div id="stage">
+<div id="app">
+
+  <header id="hdr">
+    <div class="row1">
+      <div id="logo"><img src="data:image/png;base64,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" alt=""></div>
+      <div class="proj"><small>MIRS2602-</small>高見舎プロジェクト</div>
+      <div id="screenName">カメラ</div>
+      <div class="spacer"></div>
+      <div id="devPill">偽物のモード</div>
+      <div id="statePill"></div>
+    </div>
+    <div class="row2">
+      <div id="faultBox"></div>
+    </div>
+    <!-- 非常停止の場所は空けておく（hve は th-system と通信しない。HD-1） -->
+    <div class="estop-slot">
+      <div class="hint">（空き）<br>th-system の非常停止の場所</div>
+      <button id="thEstop" title="将来案: th-system の画面を開いて、そこで非常停止を押す"><span class="tag">将来案</span>TH の画面で非常停止</button>
+    </div>
+  </header>
+
+  <div id="body">
+
+    <!-- ======== カメラモジュールの画面（走らせる型） ======== -->
+    <div class="screen show" id="scCam">
+      <div class="run">
+        <div class="lcol">
+        <div class="opbar">
+          <button class="tool" data-go="set">設定</button>
+          <button class="tool" title="昇降部の画面を別のタブで開く">昇降部の画面</button>
+        </div>
+        <div class="main video" id="video">
+          <svg class="scene" id="scene" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice"><g id="world"></g></svg>
+          <div class="guide" id="guide"><div class="h"></div><div class="v"></div><div class="box"></div></div>
+          <div class="osd"><span id="osdP">ピッチ 0°</span><span id="osdY">ヨー 0°</span><span id="osdZ">1.0×</span><span id="osdHome" style="display:none"></span></div>
+          <div class="nosig" id="nosig">映像がありません</div>
+          <div class="band" id="camBand"></div>
+          <div class="vtools">
+            <button class="vbtn" id="snapBtn">静止画</button>
+            <button class="vbtn on" id="guideBtn">ガイド線</button>
+            <div class="zoom"><button class="vbtn" id="zIn">＋</button><button class="vbtn" id="zOut">−</button></div>
+          </div>
+          <button class="powercover" id="powerCover">省電力中<small>押すと戻ります</small></button>
+        </div>
+        </div>
+        <div class="rcol">
+          <div class="card readout">
+            <div class="big"><span class="cap">カメラの高さ（床から）</span><span id="camH">3000<small>mm</small></span></div>
+            <div class="sub" id="camCeil">天井まで <b>1200 mm</b></div>
+          </div>
+          <div class="goto">
+            <label>目標（床から mm）<input type="number" id="camTarget" value="2400" inputmode="numeric"></label>
+            <div class="toggle"><button class="stopside" data-stop>停止する</button><button class="goside" data-goto>目標の高さへ</button></div>
+          </div>
+          <div class="ops">
+            <section class="card">
+              <h2>昇降</h2>
+              <div class="lift">
+                <div class="liftbtns"><button class="hold" data-axis="up">▲ 上昇</button><button class="hold" data-axis="down">▼ 下降</button></div>
+                <div class="gauge"><div class="fill" data-fill></div><div class="ceil" data-ceil></div></div>
+              </div>
+              <div class="slider"><label>上昇</label><input type="range" min="10" max="200" value="100" data-sp="up"><output>100 mm/s</output></div>
+              <div class="slider"><label>下降</label><input type="range" min="10" max="200" value="100" data-sp="down"><output>100 mm/s</output></div>
+              <button class="btn go" data-bottom>下端へ</button>
+            </section>
+            <section class="card">
+              <h2>カメラの向き</h2>
+              <div class="stickwrap" id="stickWrap"><div class="stick" id="stick"><div class="knob" id="knob"></div></div><div class="stickval" id="stickVal">ヨー 0.0 °/s　ピッチ 0.0 °/s</div></div>
+              <div class="pad" id="pad">
+                <div></div><button class="hold" data-axis="pu">▲</button><div></div>
+                <button class="hold" data-axis="yl">◀</button><div class="c" id="padC">↕ 0°</div><button class="hold" data-axis="yr">▶</button>
+                <div></div><button class="hold" data-axis="pd">▼</button><div></div>
+              </div>
+              <div class="slider"><label>ピッチ</label><input type="range" min="1" max="30" value="10" data-sp="p"><output>10.0 °/s</output></div>
+              <div class="slider"><label>ヨー</label><input type="range" min="1" max="30" value="10" data-sp="y"><output>10.0 °/s</output></div>
+              <button class="btn" id="viewReset">視点リセット</button>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======== 昇降部の画面（走らせる型） ======== -->
+    <div class="screen" id="scLift">
+      <div class="run">
+        <div class="lcol">
+        <div class="opbar">
+          <button class="tool" data-go="set">設定</button>
+        </div>
+        <div class="main liftmain" id="liftMain">
+          <div class="biggauge"><div class="fill" data-fill></div><div class="lbl" style="top:6px">上端</div><div class="lbl" style="bottom:6px">下端</div></div>
+          <dl class="stat">
+            <dt>下端からの位置</dt><dd id="lsH">1200 mm</dd>
+            <dt>下端</dt><dd><span class="mark na">—</span>離れている</dd>
+            <dt>上部モジュール</dt><dd id="lsMod"><span class="mark ok">✓</span>カメラモジュール</dd>
+            <dt>測定機構</dt><dd id="lsArm"><span class="mark ok">✓</span>格納位置</dd>
+          </dl>
+          <div class="band" id="liftBand"></div>
+        </div>
+        </div>
+        <div class="rcol">
+          <div class="card readout"><div class="big"><span class="cap">カメラの高さ（床から）</span><span id="liftH">3000<small>mm</small></span></div><div class="sub" id="liftOwner"></div></div>
+          <div class="goto">
+            <label>目標（床から mm）<input type="number" value="2400" inputmode="numeric"></label>
+            <div class="toggle"><button class="stopside" data-stop>停止する</button><button class="goside" data-goto>目標の高さへ</button></div>
+          </div>
+          <div class="ops" style="grid-template-columns:1fr">
+            <section class="card">
+              <h2>昇降</h2>
+              <div class="lift">
+                <div class="liftbtns"><button class="hold" data-axis="up">▲ 上昇</button><button class="hold" data-axis="down">▼ 下降</button></div>
+                <div class="gauge"><div class="fill" data-fill></div></div>
+              </div>
+              <div class="slider"><label>上昇</label><input type="range" min="10" max="200" value="100" data-sp="up"><output>100 mm/s</output></div>
+              <div class="slider"><label>下降</label><input type="range" min="10" max="200" value="100" data-sp="down"><output>100 mm/s</output></div>
+              <button class="btn go" data-bottom>下端へ</button>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======== 設定（見る・変える型） ======== -->
+    <div class="screen" id="scSet">
+      <div class="opbar"><button class="tool back" id="setBack">戻る</button></div>
+      <div class="lookchange">
+        <div class="seclist" id="secList">
+          <button data-sec="speed" class="on">速度</button>
+          <button data-sec="ceil" data-cam>天井</button>
+          <button data-sec="yaw" data-cam>ヨーの原点取りのセンサ</button>
+          <button data-sec="ctl" data-cam>カメラの操作</button>
+          <button data-sec="height">高さ</button>
+          <button data-sec="conn">端末と接続</button>
+        </div>
+        <div class="secbody">
+          <div class="pane show" data-pane="speed">
+            <table>
+              <thead><tr><th>速度</th><th>下限</th><th>上限</th><th>初期値</th><th>単位</th></tr></thead>
+              <tbody>
+                <tr><td>上昇</td><td><input value="10"></td><td><input value="200"></td><td><input value="100"></td><td>mm/s</td></tr>
+                <tr><td>下降</td><td><input value="10"></td><td><input value="200"></td><td><input value="100"></td><td>mm/s</td></tr>
+                <tr data-cam><td>ピッチ</td><td><input value="1"></td><td><input value="30"></td><td><input value="10"></td><td>°/s</td></tr>
+                <tr data-cam><td>ヨー</td><td><input value="1"></td><td><input value="30"></td><td><input value="10"></td><td>°/s</td></tr>
+                <tr><td>モータへの出力の上限</td><td colspan="2"><input value="50"></td><td></td><td>%</td></tr>
+              </tbody>
+            </table>
+            <div class="foot"><span class="when">次に画面を開いたときから</span><button class="save">保存</button></div>
+          </div>
+          <div class="pane" data-pane="ceil">
+            <label class="chk"><input type="checkbox" checked>単体の操作でも天井で止める</label>
+            <table><tbody><tr><td>天井の閾値</td><td style="width:200px"><input value="500"></td><td style="width:60px">mm</td></tr></tbody></table>
+            <div class="foot"><span class="when">すぐ</span><button class="save">保存</button></div>
+          </div>
+          <div class="pane" data-pane="yaw">
+            <dl class="kv"><dt>今の値</dt><dd>742（白）</dd></dl>
+            <table><tbody>
+              <tr><td>白とみなす値</td><td style="width:200px"><input value="600"></td></tr>
+              <tr><td>白でないとみなす値</td><td><input value="400"></td></tr>
+            </tbody></table>
+            <div class="foot"><span class="when">すぐ</span><button class="save">保存</button></div>
+          </div>
+          <div class="pane" data-pane="ctl">
+            <!-- 人によって上下の好みが違うので端末ごとに持つ（th-system のヘルプ表示の入切と同じ持ち方） -->
+            <div class="chk">カメラの向きの操作
+              <label class="chk"><input type="radio" name="camCtl" value="stick" checked>スティック</label>
+              <label class="chk"><input type="radio" name="camCtl" value="pad">十字のボタン</label></div>
+            <label class="chk"><input type="checkbox" id="pitchInv">ピッチの上下を逆にする（▲・スティックの上で、カメラが下を向く）</label>
+            <div class="foot"><span class="when">この端末だけ・すぐ</span></div>
+          </div>
+          <div class="pane" data-pane="height">
+            <table><tbody><tr><td>下端でのカメラの高さ（床から）</td><td style="width:200px"><input id="baseIn" value="1800" inputmode="numeric"></td><td style="width:60px">mm</td></tr></tbody></table>
+            <div class="foot"><span class="when">すぐ</span><button class="save" id="baseSave">保存</button></div>
+          </div>
+          <div class="pane" data-pane="conn">
+            <!-- 今のヘッダのバッジ（端末・持ち主・昇降部の画面・仮値）はここへ移す -->
+            <dl class="kv">
+              <dt>この画面を開いている端末</dt><dd>1 台</dd>
+              <dt data-cam>昇降部の画面を開いている端末</dt><dd data-cam>0 台</dd>
+              <dt>いま昇降を操作している画面</dt><dd>なし</dd>
+              <dt data-cam>昇降部の場所</dt><dd data-cam>192.168.4.20</dd>
+              <dt>仮値のまま動いているもの</dt><dd><span class="mark ng">!</span>15 件（hold_timeout_ms ほか）</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 測定機構の確認（昇降部の画面だけ。窓はヘッダの下を覆い、ヘッダは常に上） -->
+  <div class="win" id="armWin">
+    <div class="box">
+      <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>測定機構と通信できない</h1>
+      <p>昇降機を止めています。通信が戻れば、この表示は消えます。</p>
+      <p><b>測定機構を取り外した、または腕の安全を確かめましたか？</b></p>
+      <div class="act"><button class="save" id="armOk">確かめた</button></div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const app = $('app');
+  const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/><circle cx="12" cy="18" r=".6" fill="currentColor"/></svg>';
+
+  // ---- 状態（シミュレーション） ----
+  const S = {screen:'cam', prevScreen:'cam', port:false, st:'normal', topOff:true, fake:false, future:false,
+             h:1200, ceilAt:2400, target:1500, base:1800, pitchInv:false, camCtl:'stick', stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true,
+             sp:{up:100, down:100, p:10, y:10}};
+  const GAUGE_FULL = 1800, MARGIN = 500;
+
+  // ---- 固定論理キャンバスを画面いっぱいまで等倍で拡大 ----
+  function fit(){
+    const W = S.port ? 960 : 1280, H = S.port ? 1280 : 720;
+    const st = $('stage'), k = Math.min(st.clientWidth / W, st.clientHeight / H);
+    app.style.transform = `scale(${k})`;
+  }
+  addEventListener('resize', fit);
+
+  // ---- 止めた理由・異常（優先順は th-system と同じ: 切断 > 異常） ----
+  function linkDown(){ return S.st === 'link'; }
+  function wsDown(){ return S.st === 'ws'; }
+  function ceilStale(){ return S.st === 'ceilStale' || S.st === 'io'; }
+  function ceilGap(){ return Math.round((S.st === 'ceilNear' ? S.h + 380 : S.ceilAt) - S.h); }
+  function upBlockedWhy(){
+    if (wsDown()) return 'カメラモジュールと切断';
+    if (linkDown()) return '昇降部と切断';
+    if (S.st === 'liftUi' && S.screen === 'cam') return '昇降部の画面が操作中';
+    if (S.st === 'arm') return S.screen === 'cam' ? '測定機構の確認待ち（昇降部の画面で確かめる）' : '測定機構の確認待ち';
+    if (S.screen === 'cam' && ceilStale()) return '天井の距離が測れない';
+    if (S.screen === 'cam' && ceilGap() <= MARGIN) return '天井が近い';
+    return null;
+  }
+  function downBlockedWhy(){
+    if (wsDown()) return 'カメラモジュールと切断';
+    if (linkDown()) return '昇降部と切断';
+    if (S.st === 'liftUi' && S.screen === 'cam') return '昇降部の画面が操作中';
+    if (S.st === 'arm') return S.screen === 'cam' ? '測定機構の確認待ち（昇降部の画面で確かめる）' : '測定機構の確認待ち';
+    if (S.h <= 0) return '下端です';
+    return null;
+  }
+  function camBlockedWhy(){
+    if (wsDown()) return 'カメラモジュールと切断';
+    if (S.st === 'io') return 'Arduino 応答なし';
+    return null;
+  }
+
+  function renderHeader(){
+    const name = S.screen === 'cam' ? 'カメラ' : S.screen === 'lift' ? '昇降部' : '設定';
+    $('screenName').textContent = name;
+    // 状態の札: モードではなく状態。出す状態が無ければ出さない
+    let txt = '', tone = '';
+    if (wsDown() && S.screen !== 'lift'){ txt = '状態不明'; tone = 'warn'; }
+    else if (S.auto){ txt = S.auto === 'bottom' ? '下端へ移動中' : '目標の高さへ移動中'; tone = 'go'; }
+    else if (S.active === 'up'){ txt = '上昇中'; tone = 'go'; }
+    else if (S.active === 'down'){ txt = '下降中'; tone = 'go'; }
+    else if (S.st === 'liftUi' && S.screen !== 'lift'){ txt = '昇降部の画面が操作中'; }
+    else if (S.st === 'power' && S.screen !== 'lift'){ txt = '省電力中'; }
+    else if (S.reset && S.screen === 'cam'){ txt = '視点を戻しています'; }
+    $('statePill').textContent = txt; $('statePill').dataset.tone = tone;
+    // 下段: 異常のときだけ
+    const parts = [];
+    const onLift = S.screen === 'lift' || (S.screen === 'set' && S.prevScreen === 'lift');
+    if (wsDown() && !onLift) parts.push(`<span class="al em">カメラモジュールと切断</span>`);
+    else if (linkDown()) parts.push(`<span class="al ab">${WARN}昇降部と切断</span>`);
+    else if (S.st === 'io' && !onLift) parts.push(`<span class="al ab">${WARN}Arduino 応答なし</span>`);
+    else if (S.st === 'ceilStale' && !onLift) parts.push(`<span class="al ab">${WARN}天井の距離が測れない</span>`);
+    else if (S.st === 'arm') parts.push(`<span class="al ab">${WARN}測定機構と通信できない</span>`);
+    else if (S.st === 'recent') parts.push(`<span class="al past">直近の異常：昇降部と切断 12:34:56</span>`);
+    // 上端の検知なし（開発中の一時無効。th-system の「自動ブレーキなし」と同じ扱い: 黄で点滅）
+    if (S.topOff) parts.push(`<span class="al ab blink">${WARN}上端の検知なし</span>`);
+    $('faultBox').innerHTML = parts.join('');
+    app.classList.toggle('dev', S.fake);
+    app.classList.toggle('future', S.future);
+  }
+
+  function setDis(el, why){ el.classList.toggle('dis', !!why); el.dataset.why = why || ''; }
+
+  function renderBody(){
+    ['scCam','scLift','scSet'].forEach(id => $(id).classList.remove('show'));
+    $(S.screen === 'cam' ? 'scCam' : S.screen === 'lift' ? 'scLift' : 'scSet').classList.add('show');
+    app.classList.toggle('auto', !!S.auto);
+    // 高さ
+    const hTxt = `${Math.round(S.base + S.h)}<small>mm</small>`;
+    $('camH').innerHTML = hTxt; $('liftH').innerHTML = hTxt; $('lsH').textContent = `${Math.round(S.h)} mm`;
+    const g = ceilGap();
+    const ceilEl = $('camCeil');
+    if (ceilStale()){ ceilEl.className = 'sub warn'; ceilEl.innerHTML = '天井まで <b>測れない</b>'; }
+    else { ceilEl.className = 'sub' + (g <= MARGIN ? ' warn' : ''); ceilEl.innerHTML = `天井まで <b>${g} mm</b>`; }
+    $('liftOwner').textContent = S.st === 'liftUi' ? '' : (S.active || S.auto) && S.screen === 'lift' ? 'この画面が操作中' : '';
+    document.querySelectorAll('[data-fill]').forEach(f => f.style.height = `${Math.max(0, Math.min(100, S.h / GAUGE_FULL * 100))}%`);
+    document.querySelectorAll('[data-ceil]').forEach(c => { c.style.display = ceilStale() ? 'none' : ''; c.style.bottom = `${Math.min(100, (S.h + g - MARGIN) / GAUGE_FULL * 100)}%`; });
+    // ボタン
+    const root = S.screen === 'cam' ? $('scCam') : $('scLift');
+    root.querySelectorAll('.hold[data-axis=up]').forEach(b => setDis(b, upBlockedWhy()));
+    root.querySelectorAll('.hold[data-axis=down]').forEach(b => setDis(b, downBlockedWhy()));
+    ['pu','pd','yl','yr'].forEach(a => root.querySelectorAll(`.hold[data-axis=${a}]`).forEach(b => setDis(b, camBlockedWhy())));
+    root.querySelectorAll('[data-stop]').forEach(b => { b.classList.toggle('can', !!S.auto); setDis(b, S.auto ? null : '止めるものがありません'); });
+    root.querySelectorAll('[data-goto]').forEach(b => {
+      const t = targetOf(b);
+      const why = S.auto ? '移動中です' : t === null ? `目標は ${S.base}〜${S.base + GAUGE_FULL} mm`
+        : Math.abs(t - S.h) < 1 ? 'すでに目標の高さです' : (t > S.h ? upBlockedWhy() : downBlockedWhy());
+      b.classList.toggle('can', !why); b.classList.toggle('next', !why); setDis(b, why);
+    });
+    root.querySelectorAll('[data-bottom]').forEach(b => setDis(b, S.auto ? '移動中です' : downBlockedWhy()));
+    setDis($('viewReset'), camBlockedWhy());
+    setDis($('stick'), camBlockedWhy());
+    app.classList.toggle('ctl-stick', S.camCtl === 'stick');
+    const sv = S.stick || {vy:0, vp:0};
+    $('stickVal').textContent = `ヨー ${sv.vy.toFixed(1)} °/s　ピッチ ${sv.vp.toFixed(1)} °/s`;
+    // 帯（止めた理由）。押しても動かないときの理由はボタンの吹き出し、止まったときの理由は帯
+    const band = S.screen === 'cam' ? $('camBand') : $('liftBand');
+    let bt = '';
+    if (S.st === 'ceilNear' && S.screen === 'cam' && !S.active) bt = '天井が近いため上昇できません';
+    if (S.lastStop) bt = S.lastStop;
+    band.innerHTML = bt ? WARN + bt : ''; band.classList.toggle('show', !!bt);
+    // 映像
+    $('nosig').classList.toggle('show', wsDown());
+    $('powerCover').classList.toggle('show', S.st === 'power');
+    $('guide').style.display = S.guide ? '' : 'none';
+    $('guideBtn').classList.toggle('on', S.guide);
+    $('osdP').textContent = `ピッチ ${S.pitch.toFixed(1)}°`; $('osdY').textContent = `ヨー ${S.yaw.toFixed(1)}°`;
+    $('osdZ').textContent = `${S.zoom.toFixed(1)}×`;
+    $('osdHome').style.display = S.homedAt && performance.now() - S.homedAt < 3000 ? '' : 'none';
+    $('osdHome').textContent = '原点を取り直しました'; $('padC').textContent = `↕ ${Math.round(S.pitch)}°`;
+    drawScene(); $('scene').style.transform = `scale(${S.zoom})`;
+    // 昇降部の画面の機器の状態
+    $('lsMod').innerHTML = linkDown() ? '<span class="mark ng">×</span>つながっていない' : '<span class="mark ok">✓</span>カメラモジュール';
+    $('lsArm').innerHTML = S.st === 'arm' ? '<span class="mark ng">!</span>通信できない' : '<span class="mark ok">✓</span>格納位置';
+    $('armWin').classList.toggle('show', S.st === 'arm' && S.screen === 'lift');
+    // 設定: 昇降部の画面から開いたときはカメラモジュールだけの区分を出さない
+    const fromLift = S.prevScreen === 'lift';
+    document.querySelectorAll('#scSet [data-cam]').forEach(e => e.style.display = fromLift ? 'none' : '');
+  }
+
+  // 入力欄（床からのカメラの高さ）→ 昇降の位置（下端から）。範囲の外は null
+  function targetOf(btn){
+    const v = +btn.closest('.rcol').querySelector('input[type=number]').value;
+    if (!Number.isFinite(v) || v < S.base || v > S.base + GAUGE_FULL) return null;
+    return v - S.base;
+  }
+  function render(){ renderHeader(); renderBody(); }
+
+  // ---- 映像の絵（モックアップ専用）: 配電盤の並ぶ部屋を 3D で描く ----
+  // 座標は mm。X＝右・Y＝前（盤の方）・Z＝上。カメラは盤の前面から CAM_DIST 手前、高さ S.base＋昇降の高さ。
+  // 昇降は視点が上下に動き（遠近で見え方が変わる）、ピッチは視線の向きが変わる。盤より高く上がって
+  // 下を向くと盤の上面が見える。値はどれも絵のためのもので、仕様ではない
+  const F = 475, NEAR = 30;                       // 焦点距離 [px]（水平の画角 約 68°）・手前で切る距離
+  const CAM_DIST = 1100;           // 下端でのカメラの高さ・盤の前面までの距離
+  const PW = 800, PD = 600, PH = 2100, PY = CAM_DIST;  // 盤の幅・奥行き・高さ・前面の Y
+  const ROOM = {x0:-3500, x1:3500, y0:-2500, y1:PY + PD + 300};
+  const add = (a,b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const mul = (a,k) => [a[0]*k, a[1]*k, a[2]*k];
+  const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  let C = null, svg = [];
+  function setCamera(){
+    const ps = S.yaw * Math.PI / 180, th = S.pitch * Math.PI / 180;
+    C = {pos:[0, 0, S.base + S.h],
+         f:[Math.sin(ps)*Math.cos(th), Math.cos(ps)*Math.cos(th), Math.sin(th)],
+         u:[-Math.sin(ps)*Math.sin(th), -Math.cos(ps)*Math.sin(th), Math.cos(th)],
+         r:[Math.cos(ps), -Math.sin(ps), 0]};
+  }
+  const toCam = p => { const d = sub(p, C.pos); return [dot(d, C.r), dot(d, C.u), dot(d, C.f)]; };
+  const scr = c => [320 + F * c[0] / c[2], 240 - F * c[1] / c[2]];
+  function clipNear(pts){ // カメラの後ろに回る部分を切り落とす
+    const out = [];
+    for (let i = 0; i < pts.length; i++){
+      const a = pts[i], b = pts[(i + 1) % pts.length], ain = a[2] >= NEAR, bin = b[2] >= NEAR;
+      if (ain) out.push(a);
+      if (ain !== bin){ const t = (NEAR - a[2]) / (b[2] - a[2]); out.push([a[0] + t*(b[0]-a[0]), a[1] + t*(b[1]-a[1]), NEAR]); }
+    }
+    return out;
+  }
+  function poly(pts, fill, stroke){
+    const c = clipNear(pts.map(toCam)); if (c.length < 3) return;
+    svg.push(`<polygon points="${c.map(scr).map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="${fill}"` +
+             (stroke ? ` stroke="${stroke}" stroke-width="1.2" stroke-linejoin="round"` : '') + '/>');
+  }
+  const facing = fc => dot(fc.n, sub(C.pos, fc.o)) > 0;
+  // 面の上の座標 (u, v) → 3D。面は {o: 原点, U・V: 面に沿った向き, n: 外向きの法線, w・h: 大きさ}
+  const onF = (fc,u,v) => add(fc.o, add(mul(fc.U, u), mul(fc.V, v)));
+  const rectF = (fc,u0,v0,u1,v1,fill,stroke) => poly([onF(fc,u0,v0), onF(fc,u1,v0), onF(fc,u1,v1), onF(fc,u0,v1)], fill, stroke);
+  const circF = (fc,u,v,r,fill,stroke) => poly(Array.from({length:16}, (_,i) => onF(fc, u + r*Math.cos(i*Math.PI/8), v + r*Math.sin(i*Math.PI/8))), fill, stroke);
+  function textF(fc,u,v,size,str,fill){ // 面に貼った文字（3 点を写した affine で近似）
+    const p0 = toCam(onF(fc,u,v)), pu = toCam(onF(fc,u+100,v)), pv = toCam(onF(fc,u,v+100));
+    if (Math.min(p0[2], pu[2], pv[2]) < NEAR) return;
+    const a = scr(p0), b = scr(pu), c = scr(pv), m = [(b[0]-a[0])/100, (b[1]-a[1])/100, -(c[0]-a[0])/100, -(c[1]-a[1])/100, a[0], a[1]];
+    svg.push(`<text transform="matrix(${m.map(x => x.toFixed(4)).join(' ')})" font-size="${size}" fill="${fill}" font-family="sans-serif">${str}</text>`);
+  }
+  function box(x0,x1,y0,y1,z0,z1){
+    return {
+      front:{o:[x0,y0,z0], U:[1,0,0],  V:[0,0,1], n:[0,-1,0], w:x1-x0, h:z1-z0},
+      top:  {o:[x0,y0,z1], U:[1,0,0],  V:[0,1,0], n:[0,0,1],  w:x1-x0, h:y1-y0},
+      left: {o:[x0,y1,z0], U:[0,-1,0], V:[0,0,1], n:[-1,0,0], w:y1-y0, h:z1-z0},
+      right:{o:[x1,y0,z0], U:[0,1,0],  V:[0,0,1], n:[1,0,0],  w:y1-y0, h:z1-z0},
+      back: {o:[x1,y1,z0], U:[-1,0,0], V:[0,0,1], n:[0,1,0],  w:x1-x0, h:z1-z0},
+    };
+  }
+  const PANEL_COL = {front:'#b9bec6', top:'#d3d7dd', left:'#959ba4', right:'#959ba4', back:'#878d96'};
+  function drawBox(b, col, deco){ // 凸な箱なので、見えている面どうしは重ならない（順は問わない）
+    for (const k of ['back','left','right','front','top']){
+      const fc = b[k]; if (!facing(fc)) continue;
+      rectF(fc, 0, 0, fc.w, fc.h, col[k], '#5d636c');
+      if (deco && deco[k]) deco[k](fc);
+    }
+  }
+  function doorFront(fc, name){ // 盤の前面: 扉・取っ手・銘板
+    rectF(fc, 20, 60, 395, 2060, 'none', '#7d838c'); rectF(fc, 405, 60, 780, 2060, 'none', '#7d838c');
+    rectF(fc, 360, 980, 380, 1160, '#4a4f57'); rectF(fc, 420, 980, 440, 1160, '#4a4f57');
+    rectF(fc, 250, 1920, 550, 2020, '#ecebe2', '#8a8f96'); textF(fc, 285, 1945, 62, name, '#39404a');
+    for (let v = 150; v <= 330; v += 45){ rectF(fc, 80, v, 330, v + 18, '#9ba1aa'); rectF(fc, 470, v, 720, v + 18, '#9ba1aa'); }
+  }
+  function drawScene(){
+    const cz = S.base + S.h + ceilGap();  // 天井の高さ（天井までの距離と合わせる）
+    const key = [S.h.toFixed(0), S.pitch.toFixed(2), S.yaw.toFixed(2), cz].join('|');
+    if (key === drawScene.key) return; drawScene.key = key;
+    setCamera(); svg = ['<rect x="-2000" y="-2000" width="4640" height="4480" fill="#2b2f36"/>'];
+    const R = ROOM, H = cz;
+    // 部屋（内向きの面。カメラは中にいるので全部見える向き）
+    const floor = {o:[R.x0,R.y0,0], U:[1,0,0], V:[0,1,0], w:R.x1-R.x0, h:R.y1-R.y0};
+    const ceil  = {o:[R.x0,R.y1,H], U:[1,0,0], V:[0,-1,0], w:R.x1-R.x0, h:R.y1-R.y0};
+    const walls = [
+      {o:[R.x0,R.y1,0], U:[1,0,0],  V:[0,0,1], w:R.x1-R.x0, h:H, c:'#4a4f58'},  // 盤の後ろ
+      {o:[R.x1,R.y0,0], U:[-1,0,0], V:[0,0,1], w:R.x1-R.x0, h:H, c:'#454a53'},  // カメラの後ろ
+      {o:[R.x0,R.y0,0], U:[0,1,0],  V:[0,0,1], w:R.y1-R.y0, h:H, c:'#3f444c'},  // 左
+      {o:[R.x1,R.y1,0], U:[0,-1,0], V:[0,0,1], w:R.y1-R.y0, h:H, c:'#3f444c'},  // 右
+    ];
+    rectF(floor, 0, 0, floor.w, floor.h, '#30343b');
+    for (let x = 600; x < floor.w; x += 600) rectF(floor, x - 6, 0, x + 6, floor.h, '#3a3f47');
+    for (let y = 600; y < floor.h; y += 600) rectF(floor, 0, y - 6, floor.w, y + 6, '#3a3f47');
+    rectF(ceil, 0, 0, ceil.w, ceil.h, '#5a5f68');
+    for (const [x, y] of [[1500, 600], [4900, 600], [1500, 2800], [4900, 2800]]) rectF(ceil, x, y, x + 600, y + 1200, '#d9dde2', '#8e939a');
+    for (const w of walls){ rectF(w, 0, 0, w.w, w.h, w.c); rectF(w, 0, 0, w.w, 100, '#2a2e34'); }
+    rectF(walls[1], 2600, 0, 3500, 2000, '#5b5146', '#3a332c');               // 後ろの壁の出入口
+    // 盤（3 面並び。遠いものから描く）
+    const cables = () => { for (const [x, c] of [[-300,'#2d3138'], [-260,'#2d3138'], [-220,'#a8442a']])
+      poly([[x, PY+140, PH], [x+28, PY+140, PH], [x+28, PY+140, H], [x, PY+140, H]], c, '#1d2024'); };
+    const above = C.pos[2] > PH;
+    const panels = [
+      {x:-PW/2 - PW - 20, deco:{front: fc => doorFront(fc, '盤 No.1')}},
+      {x: PW/2 + 20,      deco:{front: fc => doorFront(fc, '盤 No.3')}},
+      {x:-PW/2, deco:{
+        front: fc => {
+          doorFront(fc, '盤 No.2');
+          for (const u of [150, 300, 500, 650]) circF(fc, u, 1700, 55, '#f4f4ef', '#4a4f57');
+          for (const [u, c] of [[120,'#4caf50'], [180,'#ef5350'], [240,'#ffb74d'], [560,'#4caf50'], [620,'#4caf50']]) circF(fc, u, 1520, 22, c, '#3a3f46');
+        },
+        top: fc => { // 盤の上面: 換気口・ケーブルダクト・端子箱・置き忘れの工具
+          rectF(fc, 60, 300, 380, 540, '#a7adb5', '#7d838c');
+          for (let u = 80; u < 370; u += 34) rectF(fc, u, 320, u + 16, 520, '#6f757e');
+          rectF(fc, 60, 90, 740, 190, '#767d88', '#5d636c'); rectF(fc, 60, 135, 740, 145, '#5f6670');
+          textF(fc, 230, 215, 48, '盤上面', '#4d545e');
+          poly([onF(fc,430,330), onF(fc,610,410), onF(fc,602,428), onF(fc,422,348)], '#e0a52c', '#7a5a14');
+          poly([onF(fc,610,410), onF(fc,690,446), onF(fc,686,454), onF(fc,602,428)], '#9aa0a8', '#5d636c');
+          if (above) drawBox(box(-PW/2 + 480, -PW/2 + 720, PY + 250, PY + 470, PH, PH + 140), PANEL_COL,
+                             {front: f2 => textF(f2, 50, 45, 42, '端子箱', '#39404a')});
+        },
+      }},
+    ];
+    const dist = p => Math.hypot(p.x + PW/2 - C.pos[0], PY + PD/2 - C.pos[1]);
+    panels.sort((a, b) => dist(b) - dist(a));
+    if (!above) cables();   // 盤より低い視点では盤の前面がケーブルの根元を隠す
+    for (const p of panels) drawBox(box(p.x, p.x + PW, PY, PY + PD, 0, PH), PANEL_COL, p.deco);
+    if (above) cables();
+    $('world').innerHTML = svg.join('');
+  }
+
+  // ---- 押している間だけ動く ----
+  document.querySelectorAll('.hold').forEach(b => {
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (b.classList.contains('dis')){ showWhy(b); return; }
+      b.setPointerCapture?.(e.pointerId); S.active = b.dataset.axis; S.lastStop = null; b.classList.add('on');
+    });
+    const up = () => { if (S.active === b.dataset.axis) S.active = null; b.classList.remove('on'); };
+    ['pointerup','pointercancel','lostpointercapture'].forEach(t => b.addEventListener(t, up));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  });
+  document.querySelectorAll('input[type=range]').forEach(r => r.addEventListener('input', () => {
+    const k = r.dataset.sp; S.sp[k] = +r.value;
+    r.nextElementSibling.textContent = k === 'up' || k === 'down' ? `${r.value} mm/s` : `${(+r.value).toFixed(1)} °/s`;
+  }));
+
+  // ---- 無段階のスティック（案）: 倒した量で速さが変わる。指を離すと中央へ戻って止まる ----
+  // 中央の 12 % は遊び。速さ ＝ スライダの速さ × 倒した量^1.6（小さく倒すと細かく合わせやすい）
+  (() => {
+    const st = $('stick'), knob = $('knob'), DZ = 0.12, EXP = 1.6;
+    const curve = v => { const m = Math.abs(v); return m <= DZ ? 0 : Math.sign(v) * Math.pow((m - DZ) / (1 - DZ), EXP); };
+    function move(e){
+      const r = st.getBoundingClientRect(), k = r.width / st.offsetWidth;
+      let dx = (e.clientX - (r.left + r.width / 2)) / k, dy = (e.clientY - (r.top + r.height / 2)) / k;
+      const R = st.offsetWidth * 0.31, d = Math.hypot(dx, dy); if (d > R){ dx *= R / d; dy *= R / d; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      S.stick = {vy: S.sp.y * curve(dx / R), vp: S.sp.p * curve(-dy / R)};
+    }
+    function end(){ S.stick = null; st.classList.remove('on'); knob.style.transform = ''; }
+    st.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (st.classList.contains('dis')){ showWhy(st); return; }
+      st.setPointerCapture?.(e.pointerId); st.classList.add('on'); move(e);
+    });
+    st.addEventListener('pointermove', e => { if (st.classList.contains('on')) move(e); });
+    ['pointerup','pointercancel','lostpointercapture'].forEach(t => st.addEventListener(t, end));
+  })();
+
+  // ---- 押せないボタンを押したら理由の吹き出し（ボタンのすぐ上） ----
+  let whyEl = null, whyT = 0;
+  function showWhy(btn){
+    const why = btn.dataset.why; if (!why) return;
+    whyEl?.remove(); whyEl = document.createElement('div'); whyEl.className = 'why'; whyEl.textContent = '押せません　' + why;
+    app.appendChild(whyEl);
+    const k = app.getBoundingClientRect().width / app.offsetWidth, a = app.getBoundingClientRect(), r = btn.getBoundingClientRect();
+    whyEl.style.left = `${(r.left - a.left) / k}px`;
+    whyEl.style.top = `${(r.top - a.top) / k - whyEl.offsetHeight - 14}px`;
+    clearTimeout(whyT); whyT = setTimeout(() => whyEl?.remove(), 2500);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !app.contains(b)) return;
+    if (b.classList.contains('dis') && !b.classList.contains('hold')){ showWhy(b); return; }
+    if (b.dataset.goto !== undefined){ S.target = targetOf(b); S.auto = 'target'; S.lastStop = null; }
+    if (b.dataset.bottom !== undefined){ S.target = 0; S.auto = 'bottom'; S.lastStop = null; }
+    if (b.dataset.stop !== undefined){ S.auto = null; S.lastStop = null; }
+    if (b.dataset.go === 'set'){ S.prevScreen = S.screen; S.screen = 'set'; }
+    if (b.id === 'setBack'){ S.screen = S.prevScreen; }
+    if (b.dataset.sec){ document.querySelectorAll('#secList button').forEach(x => x.classList.toggle('on', x === b));
+      document.querySelectorAll('.pane').forEach(p => p.classList.toggle('show', p.dataset.pane === b.dataset.sec)); }
+    if (b.id === 'guideBtn') S.guide = !S.guide;
+    if (b.id === 'viewReset') startReset();
+    if (b.id === 'zIn') S.zoom = Math.min(4, S.zoom + 0.5);
+    if (b.id === 'zOut') S.zoom = Math.max(1, S.zoom - 0.5);
+    if (b.id === 'powerCover') setState('normal');
+    if (b.id === 'armOk') setState('normal');
+    if (b.id === 'baseSave'){ const v = +$('baseIn').value; if (Number.isFinite(v) && v >= 0) S.base = Math.round(v); }
+    render();
+  });
+
+  // ---- 視点リセット（案）: 倍率 1 倍・ピッチ水平・ヨーを前へ戻す。ヨーは原点（白線）を少し行き過ぎてから
+  // 戻ることで、通るときに原点を取り直す。スティック・十字に触れたらやめて手の操作に譲る ----
+  const OVER = 8, RESET_SPD = 30;   // 行き過ぎる角度 [°]・戻す速さ [°/s]（仮。実機で決める）
+  const norm = y => ((y % 360) + 540) % 360 - 180;
+  function startReset(){
+    S.zoom = 1; S.yaw = norm(S.yaw);
+    const dir = S.yaw > 0 ? -1 : 1;              // 近い向きから原点へ。原点の上でも一度行き過ぎる
+    S.reset = {yawTo: dir * OVER, dir, passed:false};
+  }
+  function stepReset(dt){
+    const r = S.reset, d = RESET_SPD * dt;
+    S.pitch = Math.abs(S.pitch) <= d ? 0 : S.pitch - Math.sign(S.pitch) * d;
+    const before = S.yaw, e = r.yawTo - S.yaw;
+    S.yaw = Math.abs(e) <= d ? r.yawTo : S.yaw + Math.sign(e) * d;
+    if (!r.passed && Math.sign(before) !== Math.sign(S.yaw) || (!r.passed && S.yaw === r.yawTo)){ r.passed = true; S.homedAt = performance.now(); }
+    if (S.yaw === r.yawTo && r.yawTo !== 0){ r.yawTo = 0; }          // 行き過ぎたら原点へ戻る
+    else if (S.yaw === 0 && r.yawTo === 0 && S.pitch === 0){ S.reset = null; }
+  }
+
+  // ---- シミュレーション ----
+  let last = performance.now();
+  function tick(now){
+    const dt = Math.min(0.2, (now - last) / 1000); last = now;
+    const a = S.active;
+    if (a === 'up'){ if (upBlockedWhy()){ S.active = null; S.lastStop = `止めました　${upBlockedWhy()}`; document.querySelectorAll('.hold.on').forEach(x => x.classList.remove('on')); } else S.h += S.sp.up * dt; }
+    if (a === 'down' && !downBlockedWhy()) S.h = Math.max(0, S.h - S.sp.down * dt);
+    const inv = S.pitchInv ? -1 : 1;
+    if (S.reset && (S.stick || ['pu','pd','yl','yr'].includes(a))) S.reset = null;   // 手の操作が勝つ
+    if (S.reset && !camBlockedWhy()) stepReset(dt);
+    S.yaw = norm(S.yaw);
+    if (a === 'pu') S.pitch = Math.max(-45, Math.min(45, S.pitch + inv * S.sp.p * dt));
+    if (a === 'pd') S.pitch = Math.max(-45, Math.min(45, S.pitch - inv * S.sp.p * dt));
+    if (S.stick && !camBlockedWhy()){   // 無段階のスティック: 倒した量で速さが変わる（上限はスライダの速さ）
+      S.yaw += S.stick.vy * dt;
+      S.pitch = Math.max(-45, Math.min(45, S.pitch + inv * S.stick.vp * dt));
+    }
+    if (a === 'yr') S.yaw += S.sp.y * dt;
+    if (a === 'yl') S.yaw -= S.sp.y * dt;
+    if (S.auto){
+      const v = (S.target > S.h ? S.sp.up : S.sp.down) * dt, d = S.target - S.h;
+      const why = S.target > S.h ? upBlockedWhy() : downBlockedWhy();
+      if (why){ S.auto = null; S.lastStop = `止めました　${why}`; }
+      else if (Math.abs(d) <= v){ S.h = S.target; S.auto = null; }
+      else S.h += Math.sign(d) * v;
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  // ---- 案モックアップの操作帯 ----
+  function setState(v){
+    S.st = v; S.lastStop = null;
+    if (v === 'goto'){ S.st = 'normal'; S.target = S.h > 900 ? 300 : 1500; S.auto = 'target'; }
+    if (v === 'bottom'){ S.st = 'normal'; S.h = 0; S.auto = null; }
+    if (v === 'arm'){ S.screen = 'lift'; markGroup('mScreen', 'lift'); }
+    markGroup('mState', v);
+  }
+  function markGroup(id, v){ document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
+  document.querySelectorAll('#mScreen button').forEach(b => b.onclick = () => { S.screen = b.dataset.v; S.prevScreen = b.dataset.v; markGroup('mScreen', b.dataset.v); render(); });
+  document.querySelectorAll('#mOrient button').forEach(b => b.onclick = () => { S.port = b.dataset.v === 'port'; app.classList.toggle('portrait', S.port); markGroup('mOrient', b.dataset.v); fit(); });
+  document.querySelectorAll('#mState button').forEach(b => b.onclick = () => { setState(b.dataset.v); render(); });
+  const flip = (id, k) => $(id).onclick = () => { S[k] = !S[k]; $(id).classList.toggle('on', S[k]); render(); };
+  flip('mTop', 'topOff'); flip('mFake', 'fake'); flip('mFuture', 'future');
+  $('mHint').onclick = () => { const on = app.classList.toggle('nohint'); $('mHint').classList.toggle('on', !on); };
+
+  $('pitchInv').onchange = e => { S.pitchInv = e.target.checked; };
+  document.querySelectorAll('input[name=camCtl]').forEach(r => r.onchange = () => { S.camCtl = r.value; render(); });
+  fit(); render(); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

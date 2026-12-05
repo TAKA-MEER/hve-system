@@ -19,6 +19,7 @@
 | [`EXCEPTION-LEDGER.md`](EXCEPTION-LEDGER.md) | デモ特例で省略・バイパスした事項の台帳 | 空 |
 | [`operation-ideas.md`](operation-ideas.md) | 盤前の操作を補う案（検討メモ） | 案出し |
 | [`stabilization.md`](stabilization.md) | カメラの揺れへのソフトウェアでの対応（検討メモ） | 案出し・判断待ち |
+| [`ui-header.md`](ui-header.md) | 画面を th-system の UI に合わせる（検討メモと案の画面 `ui-header-mockup.html`） | 案の画面を見て判断待ち |
 
 新しく読むならまず `spec/README.md`。
 
