@@ -220,6 +220,10 @@ async def test_view_reset_from_inside_goes_out_first_through_the_loop() -> None:
     """変異 8 の芯（呼び出し側で縛る）。`DONE` 直後は白線の内側。まず反対側（左）へ回ってから通る。"""
     rig = Loop()
     await rig.prime_done()
+    rig.loop.hold("yaw_right", 10)  # 白線の中心（0°）へ戻す
+    await rig.step()
+    await rig.step()
+    rig.loop.release()
     rig.loop.start_view_reset()
     await rig.step()
     assert rig.hw.yaw_direction == "left", "先に外（左）へ出る"
