@@ -676,6 +676,9 @@ let look_timer = null;
 let look_value = null;      // 送り続ける `{yaw_dps, pitch_dps}`
 let look_touching = false;  // スティック・十字に触れているか
 let look_pad_axis = null;   // 十字の押している軸（送る前に都度計算するため）
+/* 視点リセットの「原点を取り直しました」の 3 秒（ui-th §3） */
+let vr_was_moving = false;
+let vr_home_until = 0;
 
 const $ = (id) => document.getElementById(id);
 
@@ -1240,9 +1243,18 @@ function render() {
   $('osdY').textContent = `ヨー ${yawText(state.yaw_deg)}`;
   $('osdZ').textContent = `${Number(state.zoom).toFixed(1)}×`;
   const yawHomeLine = [yawHomeText(state.yaw_home), yawLineText(state.yaw_line, state.yaw_line_raw)].filter(Boolean).join(' ');
+  // 視点リセットで「原点を取り直しました」を 3 秒（この画面が `MOVING` を見ていたときだけ。ui-th §3）
+  const vr = state.view_reset || null;
+  if (vr && vr.status === 'MOVING') vr_was_moving = true;
+  if (vr && vr.status === 'DONE' && vr.rehomed === true && vr_was_moving) {
+    vr_home_until = nowMs() + 3000;
+    vr_was_moving = false;
+  }
+  if (!vr || vr.status === 'DONE' || vr.status === 'CANCELLED' || vr.status === 'FAILED') vr_was_moving = false;
+  const homeText = yawHomeLine || (nowMs() < vr_home_until ? '原点を取り直しました' : '');
   const osdHome = $('osdHome');
-  osdHome.style.display = yawHomeLine ? '' : 'none';
-  osdHome.textContent = yawHomeLine;
+  osdHome.style.display = homeText ? '' : 'none';
+  osdHome.textContent = homeText;
   $('padC').textContent = `↕ ${Math.round(Number(state.pitch_deg))}°`;
 
   /* 省電力の重ね表示 */
@@ -1299,6 +1311,9 @@ function render() {
   const stickEl = $('stick');
   stickEl.classList.toggle('dis', camBlocked);
   stickEl.dataset.why = camBlocked ? camWhy : '';
+  const vrBtn = $('viewReset');
+  vrBtn.classList.toggle('dis', camBlocked);
+  vrBtn.dataset.why = camBlocked ? camWhy : '';
 
   // 高さのゲージ。上端が設定されたら上端の線と満量に使う
   const hasTop = isFinite(Number(lift.top_mm)) && lift.top_mm !== null && Number(lift.top_mm) > 0;
@@ -1406,6 +1421,15 @@ function initApp() {
     const link = last_state && last_state.lift ? liftLink(last_state.lift.lift_ip) : null;
     if (!link) { showWhy($('liftLink')); return; }
     window.open(link.href, '_blank', 'noopener');
+  });
+
+  /* 視点リセット（倍率 1 倍・ピッチ水平・ヨーを前へ戻し、原点も取り直す。ui-th §3）。
+     画面から送る。`yaw_rehome` は画面からは送らない（受け付けは残す）。 */
+  $('viewReset').addEventListener('click', () => {
+    if ($('viewReset').classList.contains('dis')) { showWhy($('viewReset')); return; }
+    vr_was_moving = false;
+    vr_home_until = 0;
+    send(viewResetMessage());
   });
 
   // 静止画は hve_video へ直接取りに行くので、カメラ部には `touch` で操作を知らせる
