@@ -1253,6 +1253,92 @@ test('28 base が 0 のとき床から 500 の目標で target_mm 500 を送る�
   }
 });
 
+/* --- 29. スティックでピッチ逆転（ui-th §2・spec §1.8） ------------ */
+test('29 スティックを上へ倒すと、逆転では look の pitch_dps が負になる（十字でない経路で縛る）', async (browser) => {
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    await page.evaluate(() => {
+      window.localStorage.setItem('hve.pitchInvert', '1');
+      window.localStorage.setItem('hve.camControl', 'stick');
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof last_state !== 'undefined' && last_state && typeof last_state.clients === 'number', null, {timeout: 5000});
+    await page.evaluate(() => {
+      window.__sent = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) { window.__sent.push(String(data)); return send.call(this, data); };
+    });
+    const stickBox = await page.locator('#stick').boundingBox();
+    const cx = stickBox.x + stickBox.width / 2;
+    const cy = stickBox.y + stickBox.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx, cy - stickBox.height * 0.45, {steps: 3}); // 上に倒す
+    await watcher.waitFor((s) => s.look && s.look.pitch_dps < 0, 2000, '逆転で pitch_dps が負になる');
+    const wire = await page.evaluate(() => window.__sent);
+    const lookTexts = wire.filter((t) => t.includes('"t":"look"'));
+    const look = JSON.parse(lookTexts[lookTexts.length - 1]);
+    assert.ok(look.pitch_dps < 0, `WS の look の pitch_dps が負でない（逆転が効いていない）: ${look.pitch_dps}`);
+    await page.mouse.up();
+    await watcher.waitFor((s) => s.look && s.look.pitch_dps === 0, 2000, '離すと pitch が 0 になる');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    await cleanup();
+  }
+});
+
+/* --- 30. スティックの look が送り続ける（ui-th §2） ------------ */
+test('30 スティックを倒したまま hold_timeout_ms より長く保つと look が繰り返し届く', async (browser) => {
+  await allowUp();
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    await page.evaluate(() => {
+      window.__sent = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) { window.__sent.push({at: Date.now(), data: String(data)}); return send.call(this, data); };
+    });
+    const stickBox = await page.locator('#stick').boundingBox();
+    const cx = stickBox.x + stickBox.width / 2;
+    const cy = stickBox.y + stickBox.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + stickBox.width * 0.45, cy, {steps: 3}); // 右に倒す
+    await watcher.waitFor((s) => s.look && s.look.yaw_dps !== 0, 2000, 'スティックで look が効く');
+    // hold_timeout_ms（400 ms）より長く保つ。この間 state.look が 0 に戻ってはいけない
+    // （接続が重いと 1 回分の state が遅れることがあるので、連続で 0 が続いたときだけ失敗とする）
+    const deadline = Date.now() + 1500;
+    let zeroRun = 0;
+    let zeroed = false;
+    while (Date.now() < deadline) {
+      const latest = watcher.latest();
+      if (latest && latest.look && latest.look.yaw_dps === 0) {
+        zeroRun += 1;
+        if (zeroRun >= 3) { zeroed = true; break; }
+      } else {
+        zeroRun = 0;
+      }
+      await page.waitForTimeout(100);
+    }
+    assert.equal(zeroed, false, '押し続けているのに state.look が 0 に戻った（繰り返し送っていない）');
+    const wire = await page.evaluate(() => window.__sent);
+    const looks = wire.filter((m) => m.data.includes('"t":"look"'));
+    assert.ok(looks.length >= 3, `look が繰り返し届いていない（${looks.length} 件）`);
+    await page.mouse.up();
+    await watcher.waitFor((s) => s.look && s.look.yaw_dps === 0, 2000, '離すと look が 0 になる');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    stopCeiling();
+    await cleanup();
+  }
+});
+
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
