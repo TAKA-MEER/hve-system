@@ -55,6 +55,10 @@ async function setFake(fake) {
         if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && el.scrollHeight > el.clientHeight + 1) out.push('scrollable ' + (el.id || el.className));
         if (cs.overflow !== 'visible' && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1 && !el.closest('.osd')) out.push('overflow ' + (el.id || el.className) + ` ${el.scrollHeight}>${el.clientHeight}`);
       }
+      // 測定機構の確認の窓はヘッダを覆わない（ヘッダの下だけ。§0.2）
+      const win = app.querySelector('.win.show');
+      if (win) { const wr = win.getBoundingClientRect(); const hdr = document.getElementById('hdr').getBoundingClientRect();
+        if (wr.top < hdr.bottom - 1) out.push('win covers header'); }
       const boxes = [...app.querySelectorAll('.card, .main, .secbody, .lcol, .rcol, .seclist, #hdr')].filter(c => c.offsetParent !== null);
       for (const x of app.querySelectorAll('button, input')) {
         if (x.offsetParent === null || x.closest('.why')) continue;
@@ -71,18 +75,19 @@ async function setFake(fake) {
 
   for (const orient of ORIENTS) {
     for (const state of STATES) {
-      await setFake(state.fake);
+      await setFake(state.dialog ? {...state.fake, arm: null} : state.fake);
       const page = await browser.newPage({viewport: orient.viewport});
       await page.goto(base + '/');
-      await page.waitForFunction(() => document.getElementById('height').textContent.trim() !== '—mm', null, {timeout: 5000});
-      if (state.dialog) await page.waitForSelector('#armConfirm.show', {timeout: 5000});
+      await page.waitForFunction(() => document.getElementById('stPos').textContent.trim() !== '—', null, {timeout: 5000});
       await check(page, `${orient.name} main ${state.name}`);
-      // 設定の区分ごと
+      // 設定の区分ごと。確認ダイアログが出ていると設定のボタンが押せないので、
+      // 設定の区分は先に測り、確認はあとに上から測る
       await page.click('#openSettings');
       for (const sec of ['speed', 'height', 'conn']) {
         await page.click(`#secList [data-sec=${sec}]`);
         await check(page, `${orient.name} settings ${sec} ${state.name}`);
       }
+      if (state.dialog) { await page.click('#setBack'); await setFake(state.fake); await page.waitForSelector('#armConfirm.show', {timeout: 5000}); await check(page, `${orient.name} main ${state.name} dialog`); }
       await page.close();
     }
   }
