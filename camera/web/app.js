@@ -505,6 +505,99 @@ function stateStale(last_at_ms, now_ms, timeout_ms) {
   return now_ms - last_at_ms > Number(timeout_ms);
 }
 
+/** 高さの表示（下端から。`height_ok` が偽なら「読めない」。旧版の `heightText`。画面は床からの値 `heightDisplayText` を使う） */
+function heightText(lift) {
+  const value = lift || {};
+  if (value.height_ok === false) return '高さ 読めない';
+  if (value.height_mm === null || value.height_mm === undefined) return '高さ —';
+  return `高さ ${Math.round(value.height_mm)} mm`;
+}
+
+/**
+ * 状態の札（ui-th §1.2）。上から最初に当てはまったものを出す。無ければ `{text: '', tone: ''}`。
+ * `ctx`: `{ownMoving, ownMode, selfPressing}` — `ownMoving` は自分の「目標の高さへ」「下端へ」が動いていること、
+ * `ownMode` は `target` か `bottom`、`selfPressing` は自分の端末が昇降を押していること（`active_axis` が `lift_*`）。
+ */
+function statePillSpec(state, stale, ctx) {
+  const s = state || {};
+  const c = ctx || {};
+  const lift = s.lift || {};
+  if (stale) return {text: '状態不明', tone: 'warn'};
+  if (c.ownMoving) return {text: c.ownMode === 'bottom' ? '下端へ移動中' : '目標の高さへ移動中', tone: 'go'};
+  if (c.selfPressing) {
+    if (lift.dir === 'up') return {text: '上昇中', tone: 'go'};
+    if (lift.dir === 'down') return {text: '下降中', tone: 'go'};
+  }
+  const owner = lift.owner;
+  if (owner === 'button') return {text: '物理ボタンで操作中', tone: ''};
+  if (owner === 'ui') return {text: '昇降部の画面が操作中', tone: ''};
+  if (owner === 'module') {
+    const name = lift.owner_name;
+    if (name !== undefined && name !== null && name !== OWN_MODULE_NAME) {
+      const list = Array.isArray(s.modules) ? s.modules : [];
+      const found = list.find((m) => m && m.name === name);
+      const label = found && typeof found.busy_label === 'string' && found.busy_label !== '' ? found.busy_label : name;
+      return {text: label, tone: ''};
+    }
+    if (!c.selfPressing) return {text: '別の端末が操作中', tone: ''};
+  }
+  if (s.view_reset && s.view_reset.status === 'MOVING') return {text: '視点を戻しています', tone: ''};
+  if (s.power && s.power.mode === 'saving') return {text: '省電力中', tone: ''};
+  return {text: '', tone: ''};
+}
+
+/**
+ * 下段の異常（ui-th §1.2）。正常なら何も出さない（「正常」とは出さない）。
+ * - 切断（`stale`）→ `em`「カメラモジュールと切断」
+ * - 異常（最初に当てはまった 1 つ）→ `ab`（赤は「カメラモジュールと切断」の地だけ。spec §0.1）
+ * - 直近の異常（異常が消えてから `recent_fault_ms` の間。ほかに異常が無ければ）→ `past`
+ * - 上端の検知なし（`top_detect` が偽。`W-1` の間）→ `blink`（黄で 1 Hz 点滅）
+ */
+function faultItems(state, stale, recent) {
+  const s = state || {};
+  const lift = s.lift || {};
+  const ceiling = s.ceiling || {};
+  const arm = s.arm || {};
+  const items = [];
+  let first = null;
+  if (stale) {
+    first = {cls: 'em', text: 'カメラモジュールと切断', key: 'ws'};
+  } else if (lift.link === 'lost') {
+    first = {cls: 'ab', text: '昇降部と切断', key: 'link'};
+  } else if (s.reason === 'IO_LOST') {
+    first = {cls: 'ab', text: 'Arduino 応答なし', key: 'io'};
+  } else if (lift.reason === 'ARM_LINK' || s.reason === 'ARM_LINK') {
+    first = {cls: 'ab', text: '測定機構と通信できない', key: 'arm_link'};
+  } else if (armHomeText(lift, arm)) {
+    first = {cls: 'ab', text: '腕が出ています　下げる前に腕を格納', key: 'arm_home'};
+  } else if (armText(arm)) {
+    first = {cls: 'ab', text: '腕が出ています', key: 'arm_out'};
+  } else if (ceiling.status === 'READ_ERROR') {
+    first = {cls: 'ab', text: '天井の距離が測れない', key: 'ceiling'};
+  } else if (s.yaw_home === 'FAILED') {
+    first = {cls: 'ab', text: 'ヨーの原点が見つからない', key: 'yaw_failed'};
+  } else if (s.yaw_home === 'NO_SENSOR') {
+    first = {cls: 'ab', text: '原点のセンサが読めない', key: 'yaw_no_sensor'};
+  }
+  if (first) items.push(first);
+  else if (recent) items.push({cls: 'past', text: `直近の異常：${recent.text} ${recent.atText}`, key: 'recent'});
+  if (lift.top_detect !== true) items.push({cls: 'ab blink', text: '上端の検知なし', key: 'top'});
+  return items;
+}
+
+/**
+ * 直近の異常の状態遷移（純関数）。異常が消えた瞬間に「直近の異常」として記録し、`recent_fault_ms` を過ぎたら消す。
+ * `prev`: `{current: null|{key, text}, recent: null|{text, atMs}}`。`current`: 今の異常（先頭の 1 つ。無ければ `null`）。
+ */
+function recentFaultStep(prev, current, nowMs) {
+  let recent = prev && prev.recent ? prev.recent : null;
+  if (prev && prev.current && !current) {
+    recent = {text: prev.current.text, atMs: nowMs};
+  }
+  if (recent && nowMs - recent.atMs > recent_fault_ms) recent = null;
+  return {current: current || null, recent};
+}
+
 /* --- 画面の状態 --- */
 
 let socket = null;          // カメラ部との WS
@@ -921,6 +1014,47 @@ async function probeStream() {
   scheduleProbe();
 }
 
+/* --- ヘッダ（状態の札・下段の異常。ui-th §1.2） --- */
+
+let fault_state = {current: null, recent: null};
+
+/** 時刻（ms 数値）を `hh:mm:ss` にする（直近の異常の時刻） */
+function clockText(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderHeader(state, stale) {
+  const app = $('app');
+  const lift = state.lift || {};
+  const ownMoving = goto_id !== null;
+  const selfPressing = state.active_axis === 'lift_up' || state.active_axis === 'lift_down';
+  const pill = statePillSpec(state, stale, {ownMoving, ownMode: goto_mode, selfPressing});
+  const pillEl = $('statePill');
+  pillEl.textContent = pill.text;
+  pillEl.dataset.tone = pill.tone;
+
+  // 下段: 異常のときだけ出す（平常は空）。直近の異常は異常が消えた瞬間に記録する
+  const items = faultItems(state, stale, null);
+  const current = items.find((item) => item.cls === 'em' || item.cls === 'ab') || null;
+  fault_state = recentFaultStep(fault_state, current, Date.now());
+  const recent = fault_state.recent && !current ? {text: fault_state.recent.text, atText: clockText(fault_state.recent.atMs)} : null;
+  const shown = faultItems(state, stale, recent);
+  $('faultBox').innerHTML = shown.map((item) => `<span class="al ${item.cls}">${item.text}</span>`).join('');
+
+  $('screenName').textContent = $('scSet').classList.contains('show') ? '設定' : 'カメラ';
+  app.classList.toggle('dev', state.fake === true);
+  app.classList.toggle('auto', ownMoving);
+
+  // 昇降部の画面へのリンク（IP が無ければ押せない）
+  const link = liftLink(lift.lift_ip);
+  const liftLinkEl = $('liftLink');
+  liftLinkEl.classList.toggle('dis', !link);
+  liftLinkEl.dataset.why = link ? '' : '昇降部と切断';
+  if (!link && !liftLinkEl.dataset.why) liftLinkEl.dataset.why = '昇降部と切断';
+}
+
 function render() {
   const state = last_state;
   if (!state) return;
@@ -1155,8 +1289,8 @@ if (typeof module === 'object' && module !== null) {
   module.exports = {
     holdMessage, releaseMessage, lookMessage, releaseLookMessage, viewResetMessage, lookCurve, stickLook, padLook, readCamControl, readPitchInvert,
     floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
-    formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText: () => '', holdBlocked, stateStale,
-    ceilGapText, heightDisplayText, liftSpeedText,
+    formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
+    ceilGapText, heightDisplayText, liftSpeedText, statePillSpec, faultItems, recentFaultStep, clockText,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
   };
