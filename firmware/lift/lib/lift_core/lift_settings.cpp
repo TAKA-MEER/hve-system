@@ -49,12 +49,17 @@ bool validate_lift_settings(const LiftSettings& settings) {
       settings.ceiling_margin_mm > CEILING_MARGIN_MM_MAX) {
     return false;
   }
+  if (settings.camera_base_mm < CAMERA_BASE_MM_MIN ||
+      settings.camera_base_mm > CAMERA_BASE_MM_MAX) {
+    return false;
+  }
   return axis_ok(settings.up) && axis_ok(settings.down);
 }
 
 bool lift_settings_from_json(const char* text, LiftSettings* out,
                              bool ceiling_standalone_if_missing,
-                             int ceiling_margin_mm_if_missing) {
+                             int ceiling_margin_mm_if_missing,
+                             int camera_base_mm_if_missing) {
   *out = LiftSettings();
   if (text == nullptr) {
     return false;
@@ -95,6 +100,14 @@ bool lift_settings_from_json(const char* text, LiftSettings* out,
   } else {
     return false;
   }
+  // camera_base_mm も欠けていてもよい（ceiling_margin_mm と同じ）。あるのに整数でなければ誤り
+  if (!obj["camera_base_mm"].is<JsonVariantConst>()) {
+    parsed.camera_base_mm = camera_base_mm_if_missing;
+  } else if (obj["camera_base_mm"].is<int>() && !obj["camera_base_mm"].is<bool>()) {
+    parsed.camera_base_mm = obj["camera_base_mm"].as<int>();
+  } else {
+    return false;
+  }
   if (!validate_lift_settings(parsed)) {
     return false;
   }
@@ -113,6 +126,7 @@ size_t lift_settings_to_json(const LiftSettings& settings, char* out, size_t out
   obj["motor_max_pct"] = settings.motor_max_pct;
   obj["ceiling_standalone"] = settings.ceiling_standalone;
   obj["ceiling_margin_mm"] = settings.ceiling_margin_mm;
+  obj["camera_base_mm"] = settings.camera_base_mm;
   const size_t needed = measureJson(doc);
   if (needed >= out_size) {
     return 0;
@@ -121,7 +135,8 @@ size_t lift_settings_to_json(const LiftSettings& settings, char* out, size_t out
 }
 
 bool lift_settings_from_put(const char* text, const LiftSettings& current, LiftSettings* out) {
-  return lift_settings_from_json(text, out, current.ceiling_standalone, current.ceiling_margin_mm);
+  return lift_settings_from_json(text, out, current.ceiling_standalone, current.ceiling_margin_mm,
+                                 current.camera_base_mm);
 }
 
 LiftSettings lift_settings_from_saved(const char* saved, bool* using_defaults) {
