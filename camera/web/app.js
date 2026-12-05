@@ -184,6 +184,58 @@ function gotoRangeMm(baseMm, topMm) {
   return {min, max};
 }
 
+/**
+ * 「目標の高さへ」が押せるか（ui-th §1.4）。**入力欄の今の値で毎回計算する**（2026-12-04 の案モックアップで、
+ * 直前の「下端へ」の目標で判定して下端で押せなかった不具合を直した）。
+ * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_base_mm + lift_top_mm`（上端が分からなければ上限を見ない）。
+ * @returns {{can: boolean, why: string}}
+ */
+function gotoReady(state, stale, baseMm, topMm, inputValue, currentFloorMm, moving) {
+  const s = state || {};
+  const lift = s.lift || {};
+  if (moving) return {can: false, why: '移動中です'};
+  if (stale) return {can: false, why: 'カメラモジュールと切断'};
+  if (lift.link !== 'ok') return {can: false, why: '昇降部と切断'};
+  if (lift.owner === 'ui') return {can: false, why: '昇降部の画面が操作中'};
+  if (lift.owner === 'button') return {can: false, why: '物理ボタンで操作中'};
+  if (lift.height_ok === false) return {can: false, why: '高さが分かりません'};
+  if (inputValue === '' || inputValue === null || inputValue === undefined || !isFinite(Number(inputValue))) {
+    return {can: false, why: '目標を入れてください'};
+  }
+  const input = Number(inputValue);
+  const range = gotoRangeMm(baseMm, topMm);
+  if (input < range.min || (range.max !== null && input > range.max)) {
+    return {can: false, why: range.max !== null ? `目標は ${Math.round(range.min)}〜${Math.round(range.max)} mm です` : `目標は ${Math.round(range.min)} mm 以上です`};
+  }
+  if (currentFloorMm !== null && currentFloorMm !== undefined && input === currentFloorMm) {
+    return {can: false, why: 'すでに目標の高さです'};
+  }
+  const target = floorToTargetMm(input, baseMm);
+  const height = Number(lift.height_mm);
+  if (currentFloorMm !== null && isFinite(height)) {
+    if (target > height) {
+      const ceiling = s.ceiling || {};
+      if (ceiling.ok === false) return {can: false, why: '天井が近いため上昇できません'};
+    } else if (target < height && lift.bottom === true) {
+      return {can: false, why: '下端です'};
+    }
+  }
+  return {can: true, why: ''};
+}
+
+/** 「下端へ」が押せるか。**原点を取る前でも使える**（spec §1.7）。すでに下端なら押せない */
+function gotoBottomWhy(state, stale, moving) {
+  const s = state || {};
+  const lift = s.lift || {};
+  if (moving) return '移動中です';
+  if (stale) return 'カメラモジュールと切断';
+  if (lift.link !== 'ok') return '昇降部と切断';
+  if (lift.owner === 'ui') return '昇降部の画面が操作中';
+  if (lift.owner === 'button') return '物理ボタンで操作中';
+  if (lift.bottom === true) return '下端です';
+  return '';
+}
+
 /** 送る `lift_goto` の JSON（protocol §4.1）。`target` は目標の高さ、`bottom` は下端へ。 */
 function liftGotoMessage(id, mode, targetMm, speed) {
   const message = {t: 'lift_goto', id: String(id), mode: String(mode), speed: Number(speed)};
@@ -803,12 +855,16 @@ function makeGotoId() {
   return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** 送る `lift_goto` を 1 回作る。速さは現在のスライダーから都度取る（動いている間に変えたら替わる） */
+/** 送る `lift_goto` を 1 回作る。速さは現在のスライダーから都度取る（動いている間に変えたら替わる）
+ * 入力欄は床からの mm なので `camera_base_mm` を引いて `target_mm` にする（ui-th §4） */
 function sendGoto() {
   if (!goto_id) return;
   const heights = last_state && last_state.lift ? last_state.lift.height_mm : null;
+  const base = current_settings && Number.isFinite(Number(current_settings.camera_base_mm))
+    ? Number(current_settings.camera_base_mm) : camera_base_default_mm;
   const input = $('gotoTarget');
-  const target = input && input.value !== '' ? Number(input.value) : null;
+  const raw = input && input.value !== '' ? Number(input.value) : null;
+  const target = goto_mode === 'target' && raw !== null ? floorToTargetMm(raw, base) : raw;
   send(liftGotoMessage(goto_id, goto_mode, target, liftGotoSpeed(goto_mode, target, heights, current_speeds || {})));
 }
 
@@ -1055,6 +1111,32 @@ function renderHeader(state, stale) {
   if (!link && !liftLinkEl.dataset.why) liftLinkEl.dataset.why = '昇降部と切断';
 }
 
+/* --- 「停止する │ 目標の高さへ」のトグル（ui-th §1.4） --- */
+
+function renderGotoToggle(state, stale) {
+  const lift = state.lift || {};
+  const base = current_settings && Number.isFinite(Number(current_settings.camera_base_mm))
+    ? Number(current_settings.camera_base_mm) : camera_base_default_mm;
+  const topMm = lift.top_mm !== undefined && lift.top_mm !== null ? Number(lift.top_mm) : null;
+  const moving = goto_id !== null;
+  const inputEl = $('gotoTarget');
+  const floorNow = floorHeightMm(base, lift.height_mm, lift.height_ok);
+  const ready = gotoReady(state, stale, base, topMm, inputEl ? inputEl.value : '', floorNow, moving);
+  const stopBtn = $('gotoStop');
+  stopBtn.classList.toggle('can', moving);
+  stopBtn.classList.toggle('dis', !moving);
+  stopBtn.dataset.why = moving ? '' : '止めるものがありません';
+  const goBtn = $('gotoGo');
+  goBtn.classList.toggle('can', ready.can);
+  goBtn.classList.toggle('next', ready.can);
+  goBtn.classList.toggle('dis', !ready.can);
+  goBtn.dataset.why = ready.why;
+  const bottomBtn = $('gotoBottom');
+  const bottomWhy = gotoBottomWhy(state, stale, moving);
+  bottomBtn.classList.toggle('dis', bottomWhy !== '');
+  bottomBtn.dataset.why = bottomWhy;
+}
+
 function render() {
   const state = last_state;
   if (!state) return;
@@ -1192,6 +1274,8 @@ function initApp() {
       outs[key].textContent = formatSpeed(event.target.value, unitOf(key));
     });
   }
+  /* 入力欄の今の値で「目標の高さへ」の押せるかを毎回計算する（ui-th §1.4） */
+  $('gotoTarget').addEventListener('input', () => { if (last_state) render(); });
   bindHoldButtons();
   $('gotoGo').addEventListener('click', () => {
     if ($('gotoGo').classList.contains('dis')) { showWhy($('gotoGo')); return; }
@@ -1290,7 +1374,7 @@ if (typeof module === 'object' && module !== null) {
     holdMessage, releaseMessage, lookMessage, releaseLookMessage, viewResetMessage, lookCurve, stickLook, padLook, readCamControl, readPitchInvert,
     floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
-    ceilGapText, heightDisplayText, liftSpeedText, statePillSpec, faultItems, recentFaultStep, clockText,
+    ceilGapText, heightDisplayText, liftSpeedText, statePillSpec, faultItems, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
   };
