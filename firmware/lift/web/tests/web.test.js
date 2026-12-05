@@ -471,3 +471,18 @@ test('測った速さの表示は #height の下の小さい文字', () => {
   assert.equal(app.liftSpeedText('up', 100, 98), '上昇中 100 mm/s（測定 98 mm/s）');
   assert.equal(app.liftSpeedText('stop', 0, 0), '');
 });
+
+test('camera_base_mm が 0 のとき 1800 に化けない（0 は正しい値）', () => {
+  assert.equal(app.targetFromFloor('500', 0), 500);
+  assert.equal(app.targetFromFloor('0', 0), 0);
+  assert.equal(app.targetFromFloor('1800', 0), 1800);
+  // トグルの範囲は 0〜1800
+  const t = app.toggleState('500', 0, 100, true, false);
+  assert.equal(t.goCan, true);
+  const out = app.toggleState('2000', 0, 100, true, false);
+  assert.equal(out.goCan, false);
+  assert.match(out.goWhy, /目標は 0〜1800 mm/);
+  // 有限でないときだけ既定（1800）
+  assert.equal(app.targetFromFloor('2300', null), 500);
+  assert.equal(app.targetFromFloor('2300', 'x'), 500);
+});

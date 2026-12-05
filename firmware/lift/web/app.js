@@ -140,11 +140,17 @@ function floorHeightText(height_mm, height_ok, base) {
   const v = floorHeight(height_mm, height_ok, base);
   return v === null ? '—' : String(v);
 }
+/** camera_base_mm（有限の数でないときだけ既定。0 は正しい値なのでそのまま使う） */
+function baseOrDefault(base) {
+  if (base === null || base === undefined || base === '') return CAMERA_BASE_MM_DEFAULT;
+  const b = Number(base);
+  return isFinite(b) ? b : CAMERA_BASE_MM_DEFAULT;
+}
 /** 目標の入力（床から mm）→ 昇降部へ送る target_mm（下端から）。範囲外・数値でなければ null */
 function targetFromFloor(input, base) {
   const v = Number(input);
   if (input === '' || input === null || input === undefined || !isFinite(v) || !Number.isInteger(v)) return null;
-  const b = Number(base) || CAMERA_BASE_MM_DEFAULT;
+  const b = baseOrDefault(base);
   if (v < b || v > b + lift_gauge_full_mm) return null;
   return v - b;
 }
@@ -155,7 +161,7 @@ function toggleState(input, base, height_mm, height_ok, moving) {
   if (input === '' || input === null || input === undefined || !isFinite(Number(input)) || !Number.isInteger(Number(input))) {
     return {goCan: false, goWhy: '目標を入れてください', stopCan: false, stopWhy: '止めるものがありません'};
   }
-  const b = Number(base) || CAMERA_BASE_MM_DEFAULT;
+  const b = baseOrDefault(base);
   const target = targetFromFloor(input, b);
   if (target === null) return {goCan: false, goWhy: `目標は ${b}〜${b + lift_gauge_full_mm} mm`, stopCan: false, stopWhy: '止めるものがありません'};
   const height = Number(height_mm) || 0;

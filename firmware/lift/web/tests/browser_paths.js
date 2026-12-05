@@ -683,7 +683,31 @@ test('8 天井の閾値は範囲の外で PUT を出さず、保存すると PUT
     await page.waitForSelector('#scSet.show');
     await page.click('#secList button[data-sec=ceil]');
     assert.equal(await input.inputValue(), '2500', '開き直すと反映されている');
-    await page.click('#setBack').catch(async () => { await page.keyboard.press('Escape'); });
+    await page.click('#setBack').catch
+/* --- 21. camera_base_mm が 0 のとき目標の床からの値をそのまま使う -------------- */
+test('21 camera_base_mm が 0 のとき目標 500 を送ると target_mm 500 が届く', async (browser) => {
+  await postFake({height_mm: 100, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const saved0 = await (await fetch(`${BASE}/api/settings`)).json();
+  await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({...saved0.settings, camera_base_mm: 0})});
+  const tap = await tapUiMessages(browser);
+  const watcher = observeModule();
+  await watcher.opened;
+  try {
+    await tap.page.fill('#gotoTarget', '500');
+    await tap.page.click('#gotoGo');
+    const moved = await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.owner === 'ui', 3000, '目標へ動く');
+    assert.equal(moved.goto.target_mm, 500, 'camera_base_mm が 0 のとき 500 がそのまま届く（1800 に化けない）');
+  } finally {
+    watcher.close();
+    const back = await (await fetch(`${BASE}/api/settings`)).json();
+    await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...back.settings, camera_base_mm: 1800})});
+    await tap.cleanup();
+  }
+});
+
+(async () => { await page.keyboard.press('Escape'); });
 
     // 2000 mm の天井は、閾値 2500 なら近い（既定 500 なら通る）
     source = await openSource({status: 'MEASURED', mm: 2000, age_ms: 0});
