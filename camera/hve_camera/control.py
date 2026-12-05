@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Callable, Mapping, Optional
 
 from hve_camera.aim import YawTracker
@@ -32,6 +33,8 @@ from hve_camera.ceiling import CeilingReading, CeilingStatus
 from hve_camera.hw.base import POWER_ACTIVE, HardwareBase
 from hve_camera.lift_link import LiftPort
 from hve_camera.pitch_backlash import PitchBacklash
+from hve_camera.view_reset import SEARCH as VR_SEARCH
+from hve_camera.view_reset import ViewReset
 from hve_camera.yaw_home import YawHome
 
 log = logging.getLogger(__name__)
@@ -76,6 +79,11 @@ def clamp_zoom(level: Any, params: Mapping[str, Any]) -> float:
     return min(max(snapped, 1.0), float(params["zoom_max"]))
 
 
+def _clamp_magnitude(value: float, maximum: float) -> float:
+    """符号を保ったまま大きさを上限に丸める（`look` の下限に丸めない規則用）。"""
+    return max(-maximum, min(value, maximum))
+
+
 class ControlLoop:
     """操作の鮮度・動かす軸・速度を組み立て、昇降部への指令とピッチ・ヨーを効かせる。"""
 
@@ -98,6 +106,8 @@ class ControlLoop:
         self._clock = clock
         self._video_zoom = video_zoom
         self._fake = fake
+        #: ヨーの向きを数える（視点リセットが 0° を見る。`yaw_tracker` が無い試験では `None`）
+        self._yaw_tracker = yaw_tracker
         #: ヨーの原点を白線で自分で取る状態機械。ヨーの向きを数えていないとき（試験など）は `None`
         self.yaw_home = (
             YawHome(hw, yaw_tracker, params) if yaw_tracker is not None else None
@@ -156,6 +166,15 @@ class ControlLoop:
 
         #: `aim`（ss-system）が回しているヨーの速さ [deg/s]（正が左。0 は回していない）
         self._aim_yaw_dps = 0.0
+        #: 視点リセット（`ViewReset`）。まだ押していなければ `None`
+        self._view_reset: ViewReset | None = None
+        #: 画面の `look` の効いている値（符号つき [deg/s]。正が左・正が上）。昇降の `hold` とは別に持つ
+        self._look_yaw_dps = 0.0
+        self._look_pitch_dps = 0.0
+        #: その `look` を受け取った時刻（`hold_timeout_ms` で 0 とみなす）
+        self._look_at_ms: Optional[float] = None
+        #: その `look` を送った画面
+        self._look_owner: Any = None
         #: ヨー・ピッチの目標が最後に変わった（動かした）時刻。静止画の `X-Still-Ms` の元
         self.motion_at_ms: float = clock()
 
@@ -180,6 +199,8 @@ class ControlLoop:
         self._speed = float(speed)
         self._hold_at_ms = self._clock()
         self._owner = owner
+        if axis in _PITCH_AXES or axis in _YAW_AXES:
+            self.cancel_view_reset()  # ヨーかピッチの `hold` で視点リセットはやめる
         return True
 
     def lift_goto(
@@ -258,6 +279,70 @@ class ControlLoop:
         self._speed = 0.0
         self._hold_at_ms = None
         self._owner = None
+        self.release_look()  # ss が持ち主になる。画面の `look` も離す（最後に動いたものが勝つ）
+
+    # --- `look`（画面のスティック・十字。[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §2） ---------------
+
+    def look(self, yaw_dps: Any, pitch_dps: Any, owner: Any = None) -> bool:
+        """2 軸の速さを受ける（符号つき [deg/s]。`yaw_dps` は正が左、`pitch_dps` は正が上）。
+
+        数値でない・有限でない値は**無視する**（前の値を残す）。各軸の大きさを設定の**上限**だけに
+        丸める（下限には丸めない。無段階のため）。昇降の `hold`・`lift_goto` とは別に持つので、
+        昇降を押しながらスティックを使える。**0 でない軸を受けたら視点リセットはやめる**
+        （ss の `aim` の `PREEMPTED` は呼び出し側（`app.py`）がする）。
+        """
+        for value in (yaw_dps, pitch_dps):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                log.warning("look の速さが数値でない・有限でないので無視した: %r %r", yaw_dps, pitch_dps)
+                return False
+        self._look_yaw_dps = _clamp_magnitude(float(yaw_dps), float(self._settings["yaw"]["max"]))
+        self._look_pitch_dps = _clamp_magnitude(float(pitch_dps), float(self._settings["pitch"]["max"]))
+        self._look_at_ms = self._clock()
+        self._look_owner = owner
+        if self._look_yaw_dps != 0.0 or self._look_pitch_dps != 0.0:
+            self.cancel_view_reset()
+        return True
+
+    def release_look(self, owner: Any = None) -> None:
+        """`look` を 0 にする。**別の画面の `look` は消さない**（他人の操作を消さない）。"""
+        if owner is not None and self._look_owner is not None and owner is not self._look_owner:
+            return
+        self._look_yaw_dps = 0.0
+        self._look_pitch_dps = 0.0
+        self._look_at_ms = None
+        self._look_owner = None
+
+    def _active_look(self, now_ms: float) -> tuple:
+        """効いている `look`（`hold_timeout_ms` を超えていたら 0）。"""
+        if self._look_at_ms is None:
+            return 0.0, 0.0, False
+        if (now_ms - self._look_at_ms) > float(self._params["hold_timeout_ms"]):
+            return 0.0, 0.0, False
+        return self._look_yaw_dps, self._look_pitch_dps, True
+
+    # --- 視点リセット（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §3） --------------------
+
+    def start_view_reset(self) -> None:
+        """視点リセットを始める。**前の視点リセットが動いていれば始め直す。**
+
+        倍率を 1・ピッチの目標角を 0 にするのは呼び出し側（`app.py`）の仕事。
+        """
+        view_reset = ViewReset(self._params)
+        yaw_deg = self._yaw_tracker.deg() if self._yaw_tracker is not None else None
+        count = self.yaw_home.rehomed_count if self.yaw_home is not None else 0
+        view_reset.start(self._clock(), yaw_deg, count)
+        self._view_reset = view_reset
+        if view_reset.stage == VR_SEARCH and self.yaw_home is not None:
+            self.yaw_home.start_search()  # 向きが分からない。探して前へ向ける
+
+    def cancel_view_reset(self) -> None:
+        """視点リセットをやめる（`CANCELLED`）。**昇降・倍率・静止画では呼ばない。**"""
+        if self._view_reset is not None:
+            self._view_reset.cancel()
+
+    def view_reset_state(self) -> dict | None:
+        """`state.view_reset`（`{"status", "rehomed"}` か `null`）。"""
+        return self._view_reset.state_dict() if self._view_reset is not None else None
 
     # --- `aim`（ss-system）が使う口 ----------------------------------------------------------------
 
@@ -488,6 +573,7 @@ class ControlLoop:
                 # 力を抜いて垂れているので、向きは分からない
                 self._pitch.force_unknown(now)
 
+        look_yaw, look_pitch, look_active = self._active_look(now)
         if axis in _PITCH_AXES:
             signed = speed if axis == "pitch_up" else -speed
             new_target, self._pitch_reason = pitch_step(
@@ -495,12 +581,18 @@ class ControlLoop:
             )
             # 押している間は片寄せしない（目標をそのまま追う）
             self._pitch.ui_follow(new_target, now)
+        elif look_active and look_pitch != 0.0:
+            # `look` のピッチ（符号つき [deg/s]）。押している間は片寄せしない
+            new_target, self._pitch_reason = pitch_step(
+                self._pitch.target, look_pitch, dt_ms, self._params
+            )
+            self._pitch.ui_follow(new_target, now)
         else:
             self._pitch_reason = "NONE"
             if self._pitch_axis_holding:
                 # 離したとき、最後の向きが逆なら 1 回だけ行き過ぎて戻る
                 self._pitch.ui_release(now)
-        self._pitch_axis_holding = axis in _PITCH_AXES
+        self._pitch_axis_holding = axis in _PITCH_AXES or (look_active and look_pitch != 0.0)
 
         # 片寄せの状態機械を回し、指令が変わったときだけサーボへ出す（そのたびに静止の時刻を数え直す）
         cmd = self._pitch.step(now)
@@ -509,16 +601,54 @@ class ControlLoop:
             await self._hw.set_pitch(cmd)
             self._last_pitch_cmd = cmd
 
-        # ヨーの指令の優先は **画面 → ss の `aim` → 原点探し → 止める**。原点探しの判定（画面・`aim` の操作で `PAUSED`）は毎周期回す
-        searching = self._yaw_home_searching(axis, mode, now)
+        # 視点リセットを回す（省電力に入ったらやめる。`aim` が回していてもやめる）
+        view_dps: Optional[float] = None
+        view_stage: Optional[str] = None
+        if self._view_reset is not None and self._view_reset.active:
+            if mode != POWER_ACTIVE:
+                self.cancel_view_reset()
+            elif self._aim_yaw_dps != 0.0:
+                self.cancel_view_reset()
+            else:
+                yaw_deg = self._yaw_tracker.deg() if self._yaw_tracker is not None else None
+                width = self.yaw_home.last_width_deg if self.yaw_home is not None else None
+                view_dps = self._view_reset.step(
+                    now,
+                    yaw_deg=yaw_deg,
+                    yaw_home_state=self.yaw_home_state,
+                    io_ok=not self._io_lost(now),
+                    rehomed_count=self.yaw_home.rehomed_count if self.yaw_home is not None else 0,
+                    width_deg=width,
+                )
+                if self._view_reset.take_wants_search() and self.yaw_home is not None:
+                    self.yaw_home.start_search()  # 白線が見つからない。探して前へ向ける
+                view_stage = self._view_reset.stage
+                if view_stage is not None and view_stage != VR_SEARCH:
+                    # `PREPARE`・`PASS`・`RETURN` の間は `YawHome` の「探す」を止める（向きは分かっている）
+                    if self.yaw_home is not None:
+                        self.yaw_home.stop_search()
+
+        # ヨーの指令の優先は **画面の `look` → 画面の `hold` → ss の `aim` → 視点リセット → 原点探し → 止める**。原点探しの判定（画面・`aim` の操作で `PAUSED`）は毎周期回す
+        paused_extra = (
+            (look_active and look_yaw != 0.0)
+            or (view_stage is not None and view_stage != VR_SEARCH)
+        )
+        searching = self._yaw_home_searching(axis, mode, now, paused_extra)
 
         if axis in _YAW_AXES:
             steps_per_s, direction = yaw_step_rate(speed, axis, self._params)
             self.mark_motion()
             await self._hw.drive_yaw(steps_per_s, direction)
+        elif look_active and look_yaw != 0.0:
+            self.mark_motion()
+            direction = "yaw_left" if look_yaw > 0 else "yaw_right"
+            steps_per_s, turn = yaw_step_rate(abs(look_yaw), direction, self._params)
+            await self._hw.drive_yaw(steps_per_s, turn)
         elif self._aim_yaw_dps != 0.0:
             # `aim` が回している間は止めない（画面が押していない間だけここに来る）
             await self._apply_aim_yaw()
+        elif view_stage is not None and view_stage != VR_SEARCH:
+            await self._drive_view_yaw(view_dps)
         elif searching:
             # 原点探しが回している（`touch()` は呼ばない。`mark_motion()` は呼ぶ）
             sign = int(self._params["yaw_home_sign"])
@@ -530,7 +660,17 @@ class ControlLoop:
             # 離している間はコイルの電流を切る（stop_yaw の責務）
             await self._hw.stop_yaw()
 
-    def _yaw_home_searching(self, axis: Optional[str], power_mode: str, now: float) -> bool:
+    async def _drive_view_yaw(self, dps: Optional[float]) -> None:
+        """視点リセットのヨーを回す（符号つき [deg/s]。正が左。`None`・0 は止める）。"""
+        if dps is None or dps == 0.0:
+            await self._hw.stop_yaw()
+            return
+        self.mark_motion()
+        direction = "yaw_left" if dps > 0 else "yaw_right"
+        steps_per_s, turn = yaw_step_rate(abs(dps), direction, self._params)
+        await self._hw.drive_yaw(steps_per_s, turn)
+
+    def _yaw_home_searching(self, axis: Optional[str], power_mode: str, now: float, paused_extra: bool = False) -> bool:
         """原点探しの判定を回し、**回すべきか**を返す（回す指令は呼び出し側が出す）。"""
         if self.yaw_home is None:
             return False
@@ -540,7 +680,7 @@ class ControlLoop:
             self._hw.yaw_line(),
             self._hw.take_yaw_line_edges(),
             self._hw.yaw_epoch(),
-            op_paused=axis in _YAW_AXES or self._aim_yaw_dps != 0.0,
+            op_paused=axis in _YAW_AXES or self._aim_yaw_dps != 0.0 or paused_extra,
             io_ok=not self._io_lost(now),
             saving=power_mode != POWER_ACTIVE,
         )
@@ -550,6 +690,7 @@ class ControlLoop:
     def build_state(self, clients: int) -> dict:
         """画面へ配る `state`（protocol §4）を組み立てる。**送信はしない。**"""
         now = self._clock()
+        look_yaw, look_pitch, _ = self._active_look(now)
         link_ok = self._lift.link_ok(now, float(self._params["lift_state_timeout_ms"]))
         raw = self._lift.latest_state() or {}
 
@@ -619,6 +760,10 @@ class ControlLoop:
             "video_port": int(self._params["video_port"]),
             #: 「目標の高さへ」「下端へ」の最後の状態（§4.1）。無いときは `None`
             "lift_goto": dict(self._goto_record) if self._goto_record is not None else None,
+            #: 画面の `look` の効いている値（符号つき [deg/s]。途切れていれば 0。[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §2）
+            "look": {"yaw_dps": look_yaw, "pitch_dps": look_pitch},
+            #: 視点リセットの最後の状態（§3）。まだ押していなければ `None`
+            "view_reset": self.view_reset_state(),
             "active_axis": self._active_axis(now)[0],
             "reason": self._screen_reason(
                 now, link_ok, raw.get("reason"), lift_ceiling
