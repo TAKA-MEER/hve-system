@@ -88,6 +88,7 @@
       <div class="lookchange">
         <div class="seclist" id="secList">
           <button data-sec="speed" class="on">速度</button>
+          <button data-sec="ceil">天井</button>
           <button data-sec="height">高さ</button>
           <button data-sec="conn">端末と接続</button>
         </div>
@@ -101,6 +102,13 @@
               <tbody id="stBody"></tbody>
             </table>
             <div class="foot"><span class="when">次に画面を開いたときから</span><button class="save" id="saveSpeed">保存</button></div>
+          </div>
+
+          <div class="pane" data-pane="ceil">
+            <label class="chk"><input type="checkbox" id="stStandalone">単体の操作でも天井で止める（昇降部の画面・物理ボタンでも、通信できていれば天井で止める）</label>
+            <table><tbody><tr><td>天井の閾値</td><td class="w200"><input type="number" inputmode="numeric" id="stMargin"></td><td class="w60">mm</td></tr></tbody></table>
+            <p class="note" id="stCeilNote"></p>
+            <div class="foot"><span class="when">すぐ</span><button class="save" id="saveCeil">保存</button></div>
           </div>
 
           <div class="pane" data-pane="height">
