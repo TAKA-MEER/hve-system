@@ -1410,6 +1410,11 @@ function initApp() {
     $('scSet').classList.add('show');
     $('screenName').textContent = '設定';
   });
+  $('setBack').addEventListener('click', () => {
+    $('scSet').classList.remove('show');
+    $('scMain').classList.add('show');
+    $('screenName').textContent = 'カメラ';
+  });
   /* 設定画面が保存できたときにスライダーを初期値から作り直す（spec §1） */
   document.addEventListener('hve_settings_saved', (event) => {
     current_settings = event.detail;
