@@ -125,6 +125,31 @@ async def test_look_and_lift_hold_run_together() -> None:
     assert not rig.hw.yaw_running, "`release` で `look` も 0（ss が持ち主になるため）"
 
 
+async def test_look_yaw_wins_over_an_active_yaw_hold() -> None:
+    """優先（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §2）。ヨーの `hold` が効いている間に `look`（0 でない）を送ると `look` の向き・速さで回る。"""
+    rig = Loop()
+    rig.loop.hold("yaw_left", 10)  # 左・10 deg/s
+    await rig.step()
+    assert rig.hw.yaw_direction == "left"
+    assert abs(rig.hw.yaw_steps_per_s - 10 * 4096 / 360) < 1e-6
+    rig.loop.look(-20, 0)  # 右・20 deg/s
+    await rig.step()
+    assert rig.hw.yaw_direction == "right", "`look` の向きで回る"
+    assert abs(rig.hw.yaw_steps_per_s - 20 * 4096 / 360) < 1e-6, "`look` の速さで回る"
+
+
+async def test_look_pitch_wins_over_an_active_pitch_hold() -> None:
+    """ピッチも同じ。`hold` が下へ押している間に `look`（正）を送ると `look` の速さで上へ動く。"""
+    rig = Loop()
+    rig.loop.hold("pitch_down", 10)
+    await rig.step()
+    assert rig.loop.pitch_deg < 0.0
+    rig.loop.look(0, 20)
+    await rig.step()
+    assert rig.loop.pitch_deg > 0.0, "`look` のピッチで上へ動く"
+    assert rig.hw.pitch_history[-1] > 0.0
+
+
 async def test_look_pitch_releases_with_backlash() -> None:
     """変異 5 の芯。`look` のピッチが 0 になったら `ui_release`（片寄せ）する。"""
     rig = Loop()

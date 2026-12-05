@@ -574,18 +574,19 @@ class ControlLoop:
                 self._pitch.force_unknown(now)
 
         look_yaw, look_pitch, look_active = self._active_look(now)
-        if axis in _PITCH_AXES:
+        # ピッチの優先は **画面の `look`（0 でない）→ 画面の `hold`（古い画面）**（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §2）
+        if look_active and look_pitch != 0.0:
+            # `look` のピッチ（符号つき [deg/s]）。押している間は片寄せしない
+            new_target, self._pitch_reason = pitch_step(
+                self._pitch.target, look_pitch, dt_ms, self._params
+            )
+            self._pitch.ui_follow(new_target, now)
+        elif axis in _PITCH_AXES:
             signed = speed if axis == "pitch_up" else -speed
             new_target, self._pitch_reason = pitch_step(
                 self._pitch.target, signed, dt_ms, self._params
             )
             # 押している間は片寄せしない（目標をそのまま追う）
-            self._pitch.ui_follow(new_target, now)
-        elif look_active and look_pitch != 0.0:
-            # `look` のピッチ（符号つき [deg/s]）。押している間は片寄せしない
-            new_target, self._pitch_reason = pitch_step(
-                self._pitch.target, look_pitch, dt_ms, self._params
-            )
             self._pitch.ui_follow(new_target, now)
         else:
             self._pitch_reason = "NONE"
@@ -635,15 +636,15 @@ class ControlLoop:
         )
         searching = self._yaw_home_searching(axis, mode, now, paused_extra)
 
-        if axis in _YAW_AXES:
-            steps_per_s, direction = yaw_step_rate(speed, axis, self._params)
-            self.mark_motion()
-            await self._hw.drive_yaw(steps_per_s, direction)
-        elif look_active and look_yaw != 0.0:
+        if look_active and look_yaw != 0.0:
             self.mark_motion()
             direction = "yaw_left" if look_yaw > 0 else "yaw_right"
             steps_per_s, turn = yaw_step_rate(abs(look_yaw), direction, self._params)
             await self._hw.drive_yaw(steps_per_s, turn)
+        elif axis in _YAW_AXES:
+            steps_per_s, direction = yaw_step_rate(speed, axis, self._params)
+            self.mark_motion()
+            await self._hw.drive_yaw(steps_per_s, direction)
         elif self._aim_yaw_dps != 0.0:
             # `aim` が回している間は止めない（画面が押していない間だけここに来る）
             await self._apply_aim_yaw()
