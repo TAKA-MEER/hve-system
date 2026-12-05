@@ -333,9 +333,10 @@ function snapPanLimit(scale, boxW, boxH, naturalW, naturalH) {
   const bh = Number(boxH) > 0 ? Number(boxH) : 0;
   if (nw === 0 || nh === 0 || bw === 0 || bh === 0) return {x: 0, y: 0};
   const fit = Math.min(bw / nw, bh / nh);
+  // 等しい（1 倍では絵が枠にぴったり収まる）ときは 0。浮動小数点の誤差で 1e-14 程度のずれを残さない
   return {
-    x: Math.max(0, (nw * fit * s - bw) / 2),
-    y: Math.max(0, (nh * fit * s - bh) / 2),
+    x: nw * fit * s > bw + 1e-9 ? (nw * fit * s - bw) / 2 : 0,
+    y: nh * fit * s > bh + 1e-9 ? (nh * fit * s - bh) / 2 : 0,
   };
 }
 
@@ -515,6 +516,7 @@ function liftStateText(lift) {
 function liftSpeedText(lift) {
   const value = lift || {};
   if (value.dir !== 'up' && value.dir !== 'down') return '';
+  if (value.speed_meas === null || value.speed_meas === undefined) return '';
   const meas = Number(value.speed_meas);
   if (!isFinite(meas)) return '';
   return `測った速さ ${Math.round(meas)} mm/s`;
@@ -905,7 +907,7 @@ function bindStick() {
   st.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     if (st.classList.contains('dis')) { showWhy(st); return; }
-    if (st.setPointerCapture) st.setPointerCapture(event.pointerId);
+    try { if (st.setPointerCapture) st.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
     st.classList.add('on');
     move(event);
   });
@@ -982,7 +984,7 @@ function bindHoldButtons() {
     button.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       if (button.classList.contains('dis')) { showWhy(button); return; }
-      if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
+      try { if (button.setPointerCapture) button.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
       button.classList.add('on');
       if (isPad) {
         look_pad_axis = axis;
@@ -1046,12 +1048,14 @@ function bindSnapshotZoom() {
   box.addEventListener('pointerdown', (event) => {
     if (event.target.closest && event.target.closest('button')) return;
     snap_drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
-    if (box.setPointerCapture) box.setPointerCapture(event.pointerId);
+    try { if (box.setPointerCapture) box.setPointerCapture(event.pointerId); } catch (e) { /* 合成のイベントには無い */ }
   });
   box.addEventListener('pointermove', (event) => {
     if (!snap_drag || snap_drag.id !== event.pointerId) return;
-    snap_x += event.clientX - snap_drag.x;
-    snap_y += event.clientY - snap_drag.y;
+    // ポインタの座標（画面 px）を拡大率 k で割って論理 px に直す（スティックの `move()` と同じ。ui-th §1.1）
+    const k = stageScale();
+    snap_x += (event.clientX - snap_drag.x) / k;
+    snap_y += (event.clientY - snap_drag.y) / k;
     snap_drag.x = event.clientX;
     snap_drag.y = event.clientY;
     applySnapView();
@@ -1090,7 +1094,7 @@ function closeSnapshot() {
  */
 function attachStream() {
   const image = $('videoImage');
-  image.classList.remove('ready');
+  image.style.visibility = 'hidden';
   $('nosig').classList.add('show');
   image.src = streamUrl(location.protocol, location.hostname, video_port);
   scheduleProbe();
@@ -1134,12 +1138,12 @@ async function probeStream() {
   const outcome = probeOutcome(video_probe_failures, ok);
   video_probe_failures = outcome.failures;
   if (ok) {
-    if (!image.classList.contains('ready')) {
+    if (image.style.visibility !== 'visible') {
       attachStream(); // 配信が居るのに映像が無い: 取り直す（次の見直しも attachStream が入れる）
       return;
     }
   } else if (outcome.hide) {
-    image.classList.remove('ready');
+    image.style.visibility = 'hidden';
     $('nosig').classList.add('show');
   }
   scheduleProbe();
@@ -1251,10 +1255,11 @@ function render() {
     vr_was_moving = false;
   }
   if (!vr || vr.status === 'DONE' || vr.status === 'CANCELLED' || vr.status === 'FAILED') vr_was_moving = false;
-  const homeText = yawHomeLine || (nowMs() < vr_home_until ? '原点を取り直しました' : '');
+  // DONE で rehomed の 3 秒間は「原点を取り直しました」を出す（原点取りの表示より優先。ui-th §3）
+  const homeText = nowMs() < vr_home_until ? '原点を取り直しました' : yawHomeLine;
   const osdHome = $('osdHome');
   osdHome.style.display = homeText ? '' : 'none';
-  osdHome.textContent = homeText;
+  osdHome.textContent = homeText || '';
   $('padC').textContent = `↕ ${Math.round(Number(state.pitch_deg))}°`;
 
   /* 省電力の重ね表示 */
@@ -1290,8 +1295,8 @@ function render() {
   /* 上昇・下降のボタンの薄くする判定 */
   const upBlocked = holdBlocked(state, 'lift_up');
   const downBlocked = holdBlocked(state, 'lift_down');
-  const upBtn = document.querySelector('[data-axis=lift_up]');
-  const downBtn = document.querySelector('[data-axis=lift_down]');
+  const upBtn = document.querySelector('button[data-axis=lift_up]');
+  const downBtn = document.querySelector('button[data-axis=lift_down]');
   if (upBtn) {
     upBtn.classList.toggle('dis', upBlocked);
     upBtn.dataset.why = upBlocked ? (lift.link !== 'ok' ? '昇降部と切断' : '天井が近いため上昇できません') : '';
@@ -1458,14 +1463,14 @@ function initApp() {
   });
 
   const image = $('videoImage');
-  // フレームが来た!: `ready` を付けて「映像がありません」を消す
+  // フレームが来た!: 映像を見せて「映像がありません」を消す
   image.addEventListener('load', () => {
-    image.classList.add('ready');
+    image.style.visibility = 'visible';
     $('nosig').classList.remove('show');
   });
   // 取れなかった!: `<img>` を見せず「映像がありません」を出す（取り直しは probeStream）
   image.addEventListener('error', () => {
-    image.classList.remove('ready');
+    image.style.visibility = 'hidden';
     $('nosig').classList.add('show');
   });
 
