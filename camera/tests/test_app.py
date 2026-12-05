@@ -933,7 +933,7 @@ async def test_index_is_served_after_wp_ui_01(loop) -> None:
         response = await r.client.get("/")
         assert response.status == 200
         body = await response.text()
-        assert "hve 昇降・カメラ" in body, "画面の題が出る"
+        assert "<title>hve カメラ</title>" in body, "画面の題が出る"
         assert 'src="settings.js"' in body and 'src="app.js"' in body, "読み込みの順番"
         # スタイルも配る
         assert (await r.client.get("/style.css")).status == 200
