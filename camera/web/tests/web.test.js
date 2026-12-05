@@ -775,3 +775,25 @@ test('PUT の本文は camera_base_mm を、昇降部が対応しているとき
   assert.strictEqual(settings.buildSettingsPayload(draft({camera_base_mm: '2100'})).camera_base_mm, 2100);
   assert.equal('camera_base_mm' in settings.buildSettingsPayload(draft({})), false);
 });
+
+/* --- 追加: camera_base_mm = 0（範囲の内側の正しい値）を既定に化けない --- */
+test('baseMm は 0 を 1800 に化けさせない（有限でないときだけ既定）', () => {
+  assert.equal(app.baseMm({camera_base_mm: 0}), 0);
+  assert.equal(app.baseMm({camera_base_mm: 5000}), 5000);
+  assert.equal(app.baseMm({camera_base_mm: 1800}), 1800);
+  assert.equal(app.baseMm({}), 1800);
+  assert.equal(app.baseMm(null), 1800);
+  assert.equal(app.baseMm({camera_base_mm: 'x'}), 1800);
+  assert.equal(app.baseMm({camera_base_mm: NaN}), 1800);
+  assert.equal(app.baseMm({camera_base_mm: Infinity}), 1800);
+});
+
+test('base が 0 のとき床からの目標はそのまま target_mm で送る', () => {
+  assert.equal(app.floorToTargetMm(500, 0), 500);
+  assert.equal(app.floorToTargetMm(0, 0), 0);
+  const at = (extra) => Object.assign({lift: {link: 'ok'}}, extra);
+  // base 0・今 1200（床から）・入力 500 → 押せる（蔵の値でない）
+  assert.equal(app.gotoReady(at(), false, 0, 2000, '500', 1200, false).can, true);
+  // base 0・入力が今と同じ → 押せない（すでに目標）
+  assert.deepEqual(app.gotoReady(at(), false, 0, 2000, '1200', 1200, false), {can: false, why: 'すでに目標の高さです'});
+});

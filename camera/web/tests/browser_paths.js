@@ -61,6 +61,16 @@ async function putStandalone(value) {
   if (!response.ok) throw new Error(`PUT /api/settings が ${response.status}`);
 }
 
+/** 設定の `camera_base_mm` を替える（昇降部へ中継される） */
+async function putBase(value) {
+  const got = await (await fetch(`${BASE}/api/settings`)).json();
+  const body = Object.assign({}, got.settings, {camera_base_mm: value});
+  const response = await fetch(`${BASE}/api/settings`, {
+    method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`PUT /api/settings が ${response.status}`);
+}
+
 /** 上昇できる状態へそろえる（天井の ok が false のあいだは上昇しない） */
 async function allowUp(height = 1200) {
   await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: height, bottom: false});
@@ -1212,6 +1222,33 @@ test('27 上昇ボタンは緑で塗らない（押している間だけ動く�
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     stopCeiling();
+    await cleanup();
+  }
+});
+
+/* --- 28. camera_base_mm = 0（範囲の内側）で目標 500 を送ると target_mm 500 が届く --- */
+test('28 base が 0 のとき床から 500 の目標で target_mm 500 を送る（0 が既定に化けない）', async (browser) => {
+  await putBase(0);
+  await allowUp(1200);
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  const watcher = observe();
+  await watcher.opened;
+  try {
+    const baseNow = async () => (await (await fetch(`${BASE}/api/settings`)).json()).settings.camera_base_mm;
+    assert.equal(await baseNow(), 0, '前提: base は 0');
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('1200'), null, {timeout: 5000});
+    await page.fill('#gotoTarget', '500');
+    await page.click('#gotoGo');
+    const sent = await watcher.waitFor(
+      (s) => s.lift_goto && s.lift_goto.mode === 'target' && s.lift_goto.target_mm === 500, 5000, '目標へ送る');
+    // base 0 を 1800 に化けさせると target_mm は -1300 になる
+    assert.equal(sent.lift_goto.target_mm, 500, 'base 0 で target_mm は入力そのもの');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    watcher.close();
+    stopCeiling();
+    await putBase(1800).catch(() => {});
     await cleanup();
   }
 });

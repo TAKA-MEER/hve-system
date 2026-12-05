@@ -171,6 +171,15 @@ function floorHeightMm(baseMm, heightMm, heightOk) {
   return Number(baseMm) + Number(heightMm);
 }
 
+/**
+ * 下端でのカメラの高さ（床から）`camera_base_mm`。取れなかったり有限でないときだけ既定（1800）。
+ * **`0` は範囲（0〜5000）の内側の正しい値なので既定に化けさせない**（`Number(x) || 既定` は 0 を落とす）。
+ */
+function baseMm(settings) {
+  const value = settings ? Number(settings.camera_base_mm) : NaN;
+  return Number.isFinite(value) ? value : camera_base_default_mm;
+}
+
 /** 床からの目標（入力欄の値）→ 下端からの `target_mm`（`camera_base_mm` を引く。ui-th §4） */
 function floorToTargetMm(floorMm, baseMm) {
   return Number(floorMm) - Number(baseMm);
@@ -929,8 +938,7 @@ function makeGotoId() {
 function sendGoto() {
   if (!goto_id) return;
   const heights = last_state && last_state.lift ? last_state.lift.height_mm : null;
-  const base = current_settings && Number.isFinite(Number(current_settings.camera_base_mm))
-    ? Number(current_settings.camera_base_mm) : camera_base_default_mm;
+  const base = baseMm(current_settings);
   const input = $('gotoTarget');
   const raw = input && input.value !== '' ? Number(input.value) : null;
   const target = goto_mode === 'target' && raw !== null ? floorToTargetMm(raw, base) : raw;
@@ -1194,8 +1202,7 @@ function renderHeader(state, stale) {
 
 function renderGotoToggle(state, stale) {
   const lift = state.lift || {};
-  const base = current_settings && Number.isFinite(Number(current_settings.camera_base_mm))
-    ? Number(current_settings.camera_base_mm) : camera_base_default_mm;
+  const base = baseMm(current_settings);
   const topMm = lift.top_mm !== undefined && lift.top_mm !== null ? Number(lift.top_mm) : null;
   const moving = goto_id !== null;
   const inputEl = $('gotoTarget');
@@ -1233,10 +1240,11 @@ function render() {
   if (typeof renderHeader === 'function') renderHeader(state, stale);
 
   /* 高さ（床から）と天井まで */
-  const base = current_settings && Number.isFinite(Number(current_settings.camera_base_mm))
-    ? Number(current_settings.camera_base_mm) : camera_base_default_mm;
+  const base = baseMm(current_settings);
   $('height').innerHTML = heightDisplayText(base, lift);
-  const gap = ceilGapText(state, current_settings ? current_settings.ceiling_margin_mm : 500);
+  const marginValue = current_settings ? Number(current_settings.ceiling_margin_mm) : NaN;
+  // 有限でないときだけ既定（0 を落とす `|| 500` はしない）
+  const gap = ceilGapText(state, Number.isFinite(marginValue) ? marginValue : 500);
   const ceilGap = $('ceilGap');
   ceilGap.className = `sub${gap.warn ? ' warn' : ''}`;
   ceilGap.innerHTML = `天井まで <b>${gap.text}</b>`;
@@ -1492,7 +1500,7 @@ if (typeof module === 'object' && module !== null) {
     holdMessage, releaseMessage, lookMessage, releaseLookMessage, viewResetMessage, lookCurve, stickLook, padLook, readCamControl, readPitchInvert,
     floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
-    ceilGapText, heightDisplayText, liftSpeedText, statePillSpec, faultItems, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
+    ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
   };
