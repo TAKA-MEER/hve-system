@@ -228,6 +228,13 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 `POST /api/fake`（カメラモジュールの偽物のモードだけ）は旧版の形に、`io_lost`（真偽値。偽の Arduino が行を止める）を足す。
 偽の昇降部（`tools/fake_lift_server.py`・`hw/fake_lift.py`）は `POST /api/fake` で `height_mm`・`bottom` を変えられる。**2026-11-24 から（`WP-LIFTUI-08`）、下降で高さが 0 に着いたら自分で `bottom` を立てて `BOTTOM` で止まり、上昇で 0 を離れたら下ろす**（実物の下端スイッチの真似。fk-system の申し送り）。
 
+**下端でのカメラの高さ（2026-12-05。`WP-LIFT-22`。[-ui-th.md](DetailedDesign-ui-th.md) §4）で足すもの**。中身は [-protocol.md](DetailedDesign-protocol.md) §3（`ceiling_margin_mm` と同じ扱い）:
+
+| 名前 | 置き場 | 値 | 出どころ |
+| --- | --- | --- | --- |
+| **`LiftSettings::camera_base_mm`** / 設定の JSON の **`camera_base_mm`** | `lift_settings.h`・偽の昇降部 | 下端でのカメラの高さ [mm]（設定。NVS に保存。判定には使わない・表示だけ） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（`WP-LIFT-22`） |
+| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h`・偽の昇降部 | 1800 / 0 / 5000 | spec §2（1800 はユーザー。範囲は提案） |
+
 **偽物のモードを外とつなぐ（2026-11-22。fk-system のシミュレーション。[DetailedDesign.md](DetailedDesign.md) §4.8。`WP-CAM-18`・`WP-VIDEO-06`）で足すもの**
 
 | 名前 | 中身 |
@@ -270,6 +277,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`LiftSettings::motor_max_pct`** / JSON の **`motor_max_pct`** | `lift_settings.h` | モータへの出力の上限 [%]（設定。NVS に保存） | 同上 |
 | **`LiftController::set_motor_max_pct`** | `lift_controller.h` | 上限を `SpeedLoop` へ渡すために持たせる | [DetailedDesign.md](DetailedDesign.md) §4.1.2 |
 | **`CEILING_MARGIN_MM_DEFAULT`**（2026-11-06 に `CEILING_MARGIN_MM` から改名）/ **`CEILING_MARGIN_MM_MIN`** / **`CEILING_MARGIN_MM_MAX`** | `ceiling_check.h` | 500 / 150 / 3000 | 既定は**仮**（`H-V8`。v1 の `ceiling_margin_mm` を昇降部へ移した。spec `H-M4`）。2026-11-06 から設定 `ceiling_margin_mm` の既定値と範囲（spec Spec-ui §2.3）。判定は設定の値を使う |
+| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h` | 1800 / 0 / 5000 | spec Spec-ui §2（1800 はユーザー。範囲は提案）。2026-12-05 から設定 `camera_base_mm` の既定値と範囲（`WP-LIFT-22`）。判定には使わない（表示だけ） |
 | **`CEILING_STALE_MS`** | `ceiling_check.h` | 600 | **仮**（`H-V8`。v1 の `ceiling_stale_ms` を昇降部へ移した） |
 | 昇降の設定の既定値 | `lift_settings.h` | `lift_up` / `lift_down` とも `{min:10, max:200, init:100}`（**mm/s**） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。それまでは仮の `{10, 60, 30}`）。カメラモジュールの `settings.py` の既定・偽物の昇降部も同じ値 |
 | **`LIFT_SPEED_ABS_MAX_MM_S`** | `lift_decide.h` | 255 | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。設定の検証の上限・命令の丸め）。**画面（`firmware/lift/web`・`camera/web` の `abs_high`）・カメラモジュール（`_LIFT_SPEED_ABS_MAX_MM_S`）・偽物の昇降部・`lift_probe` も同じ値にする**。2026-11-19 の実測（出力の上限 50 %・目標 250）: 上昇はデューティ 50 % に張りついて 220〜280 mm/s（平均約 255）、下降は 37〜44 % で 240〜330 mm/s。それまでは 100（仮）→ 限界を測るため 250（仮。`WP-LIFT-19`） |

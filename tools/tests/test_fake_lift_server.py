@@ -1080,6 +1080,43 @@ async def test_settings_ceiling_margin_mm_round_trip(aiohttp_client, tmp_path):
     assert kept["settings"]["motor_max_pct"] == 50
 
 
+# --- 下端でのカメラの高さ camera_base_mm（spec Spec-ui §2・protocol §3。WP-LIFT-22）---
+
+
+def test_settings_validation_camera_base_mm_is_optional_but_0_to_5000_int():
+    for good in (0, 1800, 5000):
+        body = good_settings()
+        body["camera_base_mm"] = good
+        assert validate_settings(body) == []
+    for bad in (-1, 5001, 1800.5, "1800", True, False, None, -100):
+        body = good_settings()
+        body["camera_base_mm"] = bad
+        assert validate_settings(body) != [], bad
+
+
+async def test_settings_camera_base_mm_round_trip(aiohttp_client, tmp_path):
+    """既定 1800。変えたあと、欠けた PUT は今の値を保つ。範囲の外は 400 でほかの項目も保存しない。"""
+    app = fake.make_app(tmp_path, FakeLift())
+    client = await aiohttp_client(app)
+    body = await (await client.get("/api/settings")).json()
+    assert body["settings"]["camera_base_mm"] == 1800
+    put = good_settings()
+    put["camera_base_mm"] = 2400
+    assert (await client.put("/api/settings", json=put)).status == 200
+    saved = await (await client.get("/api/settings")).json()
+    assert saved["settings"]["camera_base_mm"] == 2400
+    assert (await client.put("/api/settings", json=good_settings())).status == 200  # 欠けた PUT
+    kept = await (await client.get("/api/settings")).json()
+    assert kept["settings"]["camera_base_mm"] == 2400
+    bad = good_settings()
+    bad["camera_base_mm"] = 5001
+    bad["motor_max_pct"] = 80
+    assert (await client.put("/api/settings", json=bad)).status == 400
+    kept = await (await client.get("/api/settings")).json()
+    assert kept["settings"]["camera_base_mm"] == 2400
+    assert kept["settings"]["motor_max_pct"] == 50
+
+
 def measured(mm: int) -> dict:
     return {"status": "MEASURED", "mm": mm, "age_ms": 50}
 
