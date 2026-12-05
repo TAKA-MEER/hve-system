@@ -510,8 +510,11 @@ async function saveYawLineOverlay() {
 }
 
 if (typeof document !== 'undefined') {
-  document.getElementById('stCancel').addEventListener('click', closeSettingsOverlay);
-  document.getElementById('stSave').addEventListener('click', saveSettingsOverlay);
+  /* 新しい設定画面（画面の切り替えは app.js が行い、区分の保存は settings.js の saveSpeed 等が受け持つ） */
+  const _stCancel = document.getElementById('stCancel');
+  if (_stCancel) _stCancel.addEventListener('click', closeSettingsOverlay);
+  const _stSave = document.getElementById('stSave');
+  if (_stSave) _stSave.addEventListener('click', saveSettingsOverlay);
 }
 
 if (typeof module === 'object' && module !== null) {
