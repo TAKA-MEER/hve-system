@@ -675,6 +675,7 @@ let pitch_invert = false;   // ピッチの上下を逆にするか
 let look_timer = null;
 let look_value = null;      // 送り続ける `{yaw_dps, pitch_dps}`
 let look_touching = false;  // スティック・十字に触れているか
+let look_pad_axis = null;   // 十字の押している軸（送る前に都度計算するため）
 
 const $ = (id) => document.getElementById(id);
 
@@ -823,6 +824,9 @@ function startHold(axis) {
 
 function sendLook() {
   if (!look_value) return;
+  if (look_pad_axis) {
+    look_value = padLook(look_pad_axis, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert);
+  }
   send(lookMessage(look_value.yaw_dps, look_value.pitch_dps));
 }
 
@@ -840,10 +844,70 @@ function endLook() {
     clearInterval(look_timer);
     look_timer = null;
   }
+  look_pad_axis = null;
   if (!look_touching) return;
   look_touching = false;
   look_value = {yaw_dps: 0, pitch_dps: 0};
   send(releaseLookMessage());
+}
+
+/* --- スティック（無段階。ui-th §2。モックアップの `move()` と同じ形） --- */
+
+/* --- スティック（無段階。ui-th §2。モックアップの `move()` と同じ形） --- */
+
+/** 端末ごとのカメラの操作でスティック・十字を切り替える（`#app` の `ctl-stick` クラス） */
+function applyCtlClass() {
+  const app = $('app');
+  if (!app) return;
+  app.classList.toggle('ctl-stick', cam_control !== 'pad');
+  if (typeof syncCtlInputs === 'function') syncCtlInputs();
+}
+
+/** 設定の「カメラの操作」区分から変えたとき（すぐ効く。localStorage へ保存する） */
+function setCamControl(value) {
+  cam_control = value === 'pad' ? 'pad' : 'stick';
+  try { window.localStorage.setItem(CAM_CONTROL_KEY, cam_control); } catch (error) { /* 保存できないときは既定で動く */ }
+  applyCtlClass();
+}
+
+/** 設定の「カメラの操作」区分から変えたとき（すぐ効く。localStorage へ保存する） */
+function setPitchInvert(value) {
+  pitch_invert = value === true;
+  try { window.localStorage.setItem(PITCH_INVERT_KEY, pitch_invert ? '1' : '0'); } catch (error) { /* 保存できないときは既定で動く */ }
+}
+
+function bindStick() {
+  const st = $('stick');
+  const knob = $('knob');
+  if (!st || !knob) return;
+  const move = (event) => {
+    const rect = st.getBoundingClientRect();
+    const k = rect.width / (st.offsetWidth || 1);
+    let dx = (event.clientX - (rect.left + rect.width / 2)) / k;
+    let dy = (event.clientY - (rect.top + rect.height / 2)) / k;
+    const R = st.offsetWidth * 0.31;
+    const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const value = stickLook(dx / R, dy / R, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert);
+    startLook(value);
+    $('stickVal').textContent = `ヨー ${value.yaw_dps.toFixed(1)} °/s　ピッチ ${value.pitch_dps.toFixed(1)} °/s`;
+  };
+  const end = () => {
+    st.classList.remove('on');
+    knob.style.transform = '';
+    $('stickVal').textContent = 'ヨー 0.0 °/s　ピッチ 0.0 °/s';
+    endLook();
+  };
+  st.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (st.classList.contains('dis')) { showWhy(st); return; }
+    if (st.setPointerCapture) st.setPointerCapture(event.pointerId);
+    st.classList.add('on');
+    move(event);
+  });
+  st.addEventListener('pointermove', (event) => { if (st.classList.contains('on')) move(event); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => st.addEventListener(name, end));
 }
 
 /* --- 目標の高さへ・下端へ（spec §1.7。WP-CAM-17） --- */
@@ -910,17 +974,25 @@ function endHold() {
 function bindHoldButtons() {
   document.querySelectorAll('.hold').forEach((button) => {
     const axis = button.dataset.axis;
+    // 十字（ピッチ・ヨー）は昇降の `hold` ではなく `look` を送る（ui-th §2）
+    const isPad = axis === 'pitch_up' || axis === 'pitch_down' || axis === 'yaw_left' || axis === 'yaw_right';
     button.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       if (button.classList.contains('dis')) { showWhy(button); return; }
       if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
       button.classList.add('on');
-      startHold(axis);
+      if (isPad) {
+        look_pad_axis = axis;
+        startLook(padLook(axis, speedFor('yaw_left', current_speeds || {}), speedFor('pitch_up', current_speeds || {}), pitch_invert));
+      } else {
+        startHold(axis);
+      }
     });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((name) => {
       button.addEventListener(name, () => {
         button.classList.remove('on');
-        endHold();
+        if (isPad) endLook();
+        else endHold();
       });
     });
     button.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -1217,6 +1289,17 @@ function render() {
     downBtn.dataset.why = downBlocked ? '下端です' : '';
   }
 
+  /* 十字・スティックの無効化（カメラモジュールと切断・Arduino 応答なし） */
+  const camBlocked = stale || state.reason === 'IO_LOST';
+  const camWhy = stale ? 'カメラモジュールと切断' : 'Arduino 応答なし';
+  document.querySelectorAll('#pad .hold').forEach((button) => {
+    button.classList.toggle('dis', camBlocked);
+    button.dataset.why = camBlocked ? camWhy : '';
+  });
+  const stickEl = $('stick');
+  stickEl.classList.toggle('dis', camBlocked);
+  stickEl.dataset.why = camBlocked ? camWhy : '';
+
   // 高さのゲージ。上端が設定されたら上端の線と満量に使う
   const hasTop = isFinite(Number(lift.top_mm)) && lift.top_mm !== null && Number(lift.top_mm) > 0;
   const full = hasTop ? Number(lift.top_mm) : lift_gauge_full_mm;
@@ -1277,6 +1360,7 @@ function initApp() {
   /* 入力欄の今の値で「目標の高さへ」の押せるかを毎回計算する（ui-th §1.4） */
   $('gotoTarget').addEventListener('input', () => { if (last_state) render(); });
   bindHoldButtons();
+  bindStick();
   $('gotoGo').addEventListener('click', () => {
     if ($('gotoGo').classList.contains('dis')) { showWhy($('gotoGo')); return; }
     startGoto('target');
