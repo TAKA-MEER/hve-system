@@ -67,6 +67,19 @@ async function allowUp(height = 1200) {
 }
 
 /**
+ * 偽物の下端は、上昇の途中で `bottom` が偽に上書きされる（偽の昇降部の模擬）。
+ * 試験が始まる前に貼った goto が残っていると `bottom: true` を送っても消えるので、
+ * 下端の状態が見えるまで繰り返し送る。
+ */
+function keepBottom() {
+  const timer = setInterval(() => {
+    postFake({height_mm: 0, bottom: true}).catch(() => {});
+  }, 150);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/**
  * 偽物の天井は `POST` した値のあともう測らないので、`ceiling_stale_ms`（600 ms）を
  * 越えると「値なし」になる。実物のセンサーが続けて値を返すのと同じ状況を作って、
  * 試験しているあいだは上昇の許可を保つ。
@@ -1138,9 +1151,17 @@ test('25 床からの高さで送り、下端でも「目標の高さへ」が�
 test('26 押せないボタンを押すと理由の吹き出しが出る', async (browser) => {
   await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 0, bottom: true});
   const stopCeiling = keepCeiling();
+  const stopBottom = keepBottom();
   const {page, errors, cleanup} = await openScreen(browser);
   try {
     // 下端では下降が押せない（最初の state が届くまで待つ。プローブが来る前は薄くない）
+    // 全体を実行しているときは接続が重く、state が届くのが遅いことがあるので先に `bottom` を待つ
+    try {
+      await page.waitForFunction(() => last_state && last_state.lift && last_state.lift.bottom === true, null, {timeout: 10000});
+    } catch (e) {
+      const dump = await page.evaluate(() => JSON.stringify({state: last_state, title: document.title, ws: typeof socket !== 'undefined' ? socket.readyState : 'no-socket'})).catch(() => '(取得できない)');
+      throw new Error(`下端の state が届かない: ${dump}`);
+    }
     await page.waitForFunction(() => document.querySelector('button[data-axis=lift_down]').classList.contains('dis'), null, {timeout: 3000});
     await page.click('[data-axis=lift_down]');
     await page.waitForTimeout(200);
@@ -1160,6 +1181,7 @@ test('26 押せないボタンを押すと理由の吹き出しが出る', async
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     stopCeiling();
+    stopBottom();
     await cleanup();
   }
 });
