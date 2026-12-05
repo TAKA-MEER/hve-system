@@ -30,6 +30,7 @@
 | [DetailedDesign-protocol-modules.md](DetailedDesign-protocol-modules.md) | 上部モジュールの複数対応（fk-system・ss-system が繋ぐ口） | **確かめ済み**（2026-11-05。fk-system・ss-system。作業パケットは `WP-LIFT-13`・`-14`・`WP-LIFTUI-03`・`WP-CAM-10`） |
 | [DetailedDesign-protocol-arm.md](DetailedDesign-protocol-arm.md) | 昇降部とアームの制御器の取り決め（spec `H-M7`。#4e・確認ダイアログ・`H-X15`） | **案**（2026-11-17。輸送路は `th-rpi-ap` に決定。fk-system の確かめ待ち） |
 | [DetailedDesign-yaw-home.md](DetailedDesign-yaw-home.md) | ヨーの原点取り（白線のセンサ・`W` 行・自動で探す・通るたびに直す。spec Spec-ui §1.4） | 初版（2026-12-01） |
+| [DetailedDesign-ui-th.md](DetailedDesign-ui-th.md) | 画面を th-system に合わせる（見た目・ヘッダの写し方）・スティックの `look`・視点リセット・下端でのカメラの高さ（spec Spec-ui §0.1・§1.4・§1.7・§1.8） | 初版（2026-12-05） |
 | [DetailedDesign-power.md](DetailedDesign-power.md) | 外し忘れの省電力・電源断（spec [Spec-power.md](../spec/Spec-power.md)） | 初版（2026-11-10） |
 | [DetailedDesign-hardware.md](DetailedDesign-hardware.md) | 機器・ピン（多くが仮）・電源・**UnitV2 で要確認のこと** | 初版 |
 | [DetailedDesign-packets.md](DetailedDesign-packets.md) | **作業パケットと受け入れ条件** | 初版 |

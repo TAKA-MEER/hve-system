@@ -125,6 +125,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 19（2026-12-02。ヨーの白線のしきい値を設定で。spec [Spec-ui.md](../spec/Spec-ui.md) §2.4・[-yaw-home.md](DetailedDesign-yaw-home.md) §8）**: 3 つとも取り決めが書いてあるので並べてよい（マージは IO-06・CAM-20 → UI-08）。**互換は崩れない**（古い UNO は `L` を捨てて `config.h` の値のまま・古い `hve_camera` は `L` を送らない）。
 
+**段階 20（2026-12-05。画面を th-system に合わせる・スティック・視点リセット・床からの高さ。spec [Spec-ui.md](../spec/Spec-ui.md) §0.1・§1.4・§1.7・§1.8・§2・[-ui-th.md](DetailedDesign-ui-th.md)）**: `WP-LIFT-22` と `WP-CAM-21` は取り決めが書いてあるので並べてよい。`WP-UI-09` は `WP-CAM-21` のあと、`WP-LIFTUI-09` は `WP-LIFT-22` のあと（どちらも画面の配置と見た目〈`index.html`・`style.css`〉は**実装管理担当が先に作り**、エージェントは動き〈`app.js` ほか〉と試験をつなぐ。2026-12-05 ユーザー指示）。**互換**: 古い画面は `look`・`view_reset` を送らないので今までどおり動く。古い昇降部は `camera_base_mm` を返さない（画面は 1800 で出す）。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -899,3 +901,60 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 - 読む節: [-yaw-home.md](DetailedDesign-yaw-home.md) §8、spec [Spec-ui.md](../spec/Spec-ui.md) §2.4・§0.1（スクロールさせない）
 - 作るもの: `camera/web/settings.js`・`app.js`・`index.html`・`style.css`（設定画面に「ヨーの原点取りのセンサ」: いまの値・白か〈`state` から常に更新〉・2 つの入力欄・この欄だけの保存ボタン〈`PUT /api/yaw_line`。開いたとき `GET` で入れる〉・同じ値・範囲外は保存させず理由を出す）・spec のモックアップ・**`docs/使い方.md`**（感度の合わせ方: 白線の上と外で値を読み、その間に 2 つの値を置く）
 - 受け入れ: `node --test camera/web/tests/web.test.js`・`check_noscroll_web.js`・`browser_paths.js` が、`main` で前から落ちるもの（3）以外は通る。変異: 保存ボタンで `PUT /api/yaw_line` を送らない／今の値を更新しない／同じ値で保存できる → 赤
+
+### `WP-LIFT-22` 昇降部の設定に下端でのカメラの高さ
+
+- 読む節: [-ui-th.md](DetailedDesign-ui-th.md) §4・§7、[-protocol.md](DetailedDesign-protocol.md) §3（`ceiling_margin_mm` の欠けてもよい扱い）
+- 作るもの: 昇降部のファームの設定（`camera_base_mm` の検証・NVS の読み書き・`GET`/`PUT /api/settings`。`CAMERA_BASE_MM_*`）・`lift_core_version` を上げる・`test/` に試験・偽の昇降部 2 つ（`tools/`）に同じ形・-names.md に名前・-protocol.md §3 に 1 行
+- 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`pio run -d firmware/lift -e esp32dev_manual`・`.venv/bin/python -m pytest tools/tests` が通る。次の変異がそれぞれ赤:
+  1. NVS に無いとき全体を既定値にする（`using_defaults` を立てる・速さを戻す）
+  2. `PUT` に無いとき 1800 に戻す（今の値を保たない）
+  3. 範囲外（-1・5001）・整数でない（`1800.5`・`"1800"`・`true`）を受け付ける
+  4. `400` のときにほかの項目を保存する
+  5. `GET` に載せない
+  6. 偽の昇降部（それぞれ）が保存しない・`GET` で返さない
+
+### `WP-CAM-21` カメラモジュールに `look`・視点リセット・`camera_base_mm` の中継
+
+- 読む節: [-ui-th.md](DetailedDesign-ui-th.md) §2・§3・§4・§7、[-yaw-home.md](DetailedDesign-yaw-home.md) 全部、[-protocol.md](DetailedDesign-protocol.md) §4、[-protocol-ss.md](DetailedDesign-protocol-ss.md)（`aim` と `PREEMPTED`）、[-power.md](DetailedDesign-power.md) §5（`touch()`）、[DetailedDesign.md](DetailedDesign.md) §4.3.1（ピッチの片寄せ）
+- 作るもの: `control.py`（`look`・`release_look`・ヨーの優先・ピッチの `ui_follow`／`ui_release`・`state.look`・`state.view_reset`）・`view_reset.py`（`ViewReset`。純粋な形）・`yaw_home.py`（視点リセットから「探す」を始める・止める口。置き直したことを知らせる口）・`app.py`（画面の WS の `look`・`release_look`・`view_reset`。`/ws/module` では受けない。`GET`/`PUT /api/settings` の `camera_base_mm` の中継）・`params.toml`（`view_reset_*`。仮は `provisional`）・-names.md・-protocol.md §4 に 1 行
+- 受け入れ: `.venv38/bin/python -m pytest camera/tests` が通る（Windows のときは CLAUDE.md の手順で `test_server.py` を WSL）。**偽の UNO（`fake_hw`）で、ヨー 90° から `view_reset` を送り、白線を通り抜けて `rehomed: true`・ヨーが 0°（`aim_yaw_tol_deg` 以内）・倍率 1・ピッチの目標角 0 になるまでを通しの試験で確かめる。原点の前から押したとき（探して前へ向ける）も通しで。**次の変異がそれぞれ赤（**呼び出し側で縛る**。`ViewReset` の単体だけで縛らない）:
+  1. `look` が `hold_timeout_ms` で切れない
+  2. `look` の速さを設定の下限に丸める（小さく倒したのに下限で動く）／上限に丸めない
+  3. 昇降の `hold` が `look` を消す（両方を同時に効かせない）／`look` が昇降の `hold` を消す
+  4. `look` で ss の `aim` を `PREEMPTED` にしない／視点リセットをやめない
+  5. `look` のピッチが 0 になっても `ui_release`（片寄せ）しない
+  6. 視点リセットが白線を通り抜けずに 0° へ戻る（`PASS` を飛ばす）
+  7. `view_reset_pass_max_deg` を越えても `SEARCH` に移らない
+  8. 白線の範囲の中から始めたとき、先に外へ出ない（組ができない）
+  9. 倍率を 1 にしない／ピッチを 0 にしない
+  10. `RETURN` で 0° に止まらない（回り続ける・`DONE` にしない）
+  11. `view_reset` を `/ws/module` から受け付ける／`touch()` しない
+  12. 昇降の操作・倍率で視点リセットをやめる
+  13. `camera_base_mm` を `GET` に載せない／`PUT` で昇降部へ中継しない
+
+### `WP-UI-09` カメラモジュールの画面を th-system に合わせる
+
+- 読む節: spec [Spec-ui.md](../spec/Spec-ui.md) §0.1・§1.4・§1.7・§1.8・§2・spec の [mockup/index.html](../spec/mockup/index.html)、[-ui-th.md](DetailedDesign-ui-th.md) §1・§2・§3・§4・§5・§6
+- **実装管理担当が先に作るもの**: `camera/web/index.html`・`style.css`（モックアップの見た目と配置。要素の `id` は [-ui-th.md](DetailedDesign-ui-th.md) §1.3）
+- 作るもの（エージェント）: `camera/web/app.js`・`settings.js`（新しい要素へつなぎ直す・固定の大きさの拡大・ヘッダの札と下段〈§1.2〉・トグル〈§1.4〉・スティックと十字・`look`・`view_reset`・床からの高さ・端末ごとの設定・設定の画面）・試験の作り替え（§6）・**`docs/使い方.md`**（画面の見た目・スティック・視点リセット・床からの高さ・設定の区分）。**`index.html`・`style.css` の見た目は変えない**（要素が足りないときは実装管理担当に聞く）
+- 受け入れ: `node --test camera/web/tests/web.test.js`・`check_noscroll_web.js`・`browser_paths.js` が通る（前から落ちるものは理由を書く）。次の変異がそれぞれ赤:
+  1. スティックを離しても `release_look` を送らない・`look` を送り続ける
+  2. スティックの遊びを無くす（中央付近で動く）
+  3. ピッチの上下を逆にする設定で符号を返さない
+  4. 十字に切り替えてもスティックを出す／`localStorage` を読まない
+  5. 「視点リセット」で `view_reset` を送らない
+  6. 目標の高さに床からの値をそのまま `target_mm` で送る（`camera_base_mm` を引かない）／表示で足さない
+  7. 下端で「目標の高さへ」が押せない（入力欄でなく前の目標で判定する）
+  8. 止まっているのに「停止する」が押せる
+  9. 異常が無いのに下段に何か出る／`lift.link` が `lost` で下段に出さない
+  10. 押せないボタンを押しても理由を出さない
+  11. 上昇ボタンを緑で塗る
+
+### `WP-LIFTUI-09` 昇降部の画面を th-system に合わせる
+
+- 読む節: `WP-UI-09` と同じ（昇降部の画面の分）、spec [Spec-ui.md](../spec/Spec-ui.md) §0.2
+- **実装管理担当が先に作るもの**: `firmware/lift/web/index.html`・`style.css`
+- 作るもの（エージェント）: `firmware/lift/web/app.js`（つなぎ直し・ヘッダ・トグル・床からの高さ・設定の画面・測定機構の確認の窓）・試験の作り替え（§6）・**`docs/使い方.md`**。偽の昇降部で画面が動くこと
+- 受け入れ: `node --test firmware/lift/web/tests/web.test.js`・`check_noscroll_lift.js`・`browser_paths.js`・`pio run -d firmware/lift -e esp32dev`（埋め込みの大きさ）が通る。変異: 床からの高さで送る・トグルの「停止する」が止まっているのに押せる・確認の窓がヘッダを覆う・下段に異常を出さない → 赤
+

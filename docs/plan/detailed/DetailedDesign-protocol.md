@@ -12,7 +12,7 @@
 | 昇降部の画面 → 昇降部 | WS `/ws/ui` | `hold` / `release` | 押している間 `ui_hold_period_ms` ごと | 昇降部: 持ち主の `hold` が `LIFT_CMD_TIMEOUT_MS` 届かなければ停止（[DetailedDesign.md](DetailedDesign.md) §3.3） |
 | カメラモジュール → 昇降部 | WS `/ws/module` | `hello`（繋いだら 1 度）・`hold` / `release` | 昇降を動かしている間 `lift_cmd_period_ms` ごと。**止まっている間は送らない** | 同上 |
 | 昇降部 → 両方 | `/ws/ui`・`/ws/module` | `state` | `LIFT_STATE_PERIOD_MS` | 画面: `ui_state_timeout_ms`、カメラモジュール: `lift_state_timeout_ms` 届かなければ「接続切れ」／`LINK_LOST` |
-| ブラウザ ⇔ カメラモジュール | WS `/ws` | 旧版と同じ（`hold` / `release` / `zoom` ／ `state`） | 旧版と同じ | 旧版と同じ |
+| ブラウザ ⇔ カメラモジュール | WS `/ws` | 旧版と同じ（`hold` / `release` / `zoom` ／ `state`）。**2026-12-05 に `look`・`release_look`・`view_reset` を足す**（[-ui-th.md](DetailedDesign-ui-th.md) §2・§3） | 旧版と同じ（`look` は触れている間 100 ms ごと） | 旧版と同じ（`look` も `hold_timeout_ms`） |
 | カメラモジュール → ブラウザ | HTTP `:8080/stream`（`hve_video`） | 映像（MJPEG・480p） | `video_fps` | — |
 | カメラモジュール → ブラウザ | HTTP `GET :8080/snapshot`（`hve_video`） | **静止画**（カメラの JPEG 1280×720 そのまま。spec `H-U9`） | 静止画のボタンを押したときだけ | 無ければ 503 |
 | UnitV2 → Arduino | UART（`/dev/ttyS1`・`IO_BAUD`） | `M` 行 | **常に `io_cmd_period_ms` ごと**（止まっている間も。生存確認を兼ねる） | Arduino: `IO_CMD_TIMEOUT_MS` 届かなければヨーを止める（[DetailedDesign.md](DetailedDesign.md) §3.4） |
