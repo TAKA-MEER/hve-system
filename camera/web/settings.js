@@ -624,6 +624,10 @@ function updateConnPane(state) {
   set('cnLiftIp', lift.lift_ip ? String(lift.lift_ip) : '—');
   const prov = state && state.provisional && state.provisional.length ? provisionalText(state.provisional) : 'なし';
   set('stProv', prov);
+  // 単体の操作で天井を使わない理由（spec §2.2）を天井の区分に常に出す
+  const reason = standaloneCeilingText(lift);
+  const note = document.getElementById('stCeilNote');
+  if (note) note.textContent = reason ? reason.text : (lift.owner === 'ui' || lift.owner === 'button' ? '単体の操作でも天井で止めます' : '');
 }
 
 /* --- 設定画面の組み立て（画面の切り替えは app.js が行う） --- */
