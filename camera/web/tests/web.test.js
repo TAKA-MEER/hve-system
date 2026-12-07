@@ -568,7 +568,9 @@ test('スティックの曲線は遊びの内側で 0、端でスライダーの
 });
 
 test('スティックの 2 軸の速さはスライダーの値を上限にし、ピッチ逆転で符号が返る（変異 3 の芯）', () => {
-  assert.deepEqual(app.stickLook(1, 0, 20, 10, false), {yaw_dps: 20, pitch_dps: 0});
+  assert.deepEqual(app.stickLook(-1, 0, 20, 10, false), {yaw_dps: 20, pitch_dps: 0}); // 左に倒すと左へ回る（yaw_dps は正が左）
+  assert.deepEqual(app.stickLook(1, 0, 20, 10, false), {yaw_dps: -20, pitch_dps: 0}); // 右に倒すと右へ回る
+  assert.deepEqual(app.stickLook(1, -1, 20, 10, false), {yaw_dps: -20, pitch_dps: 10}); // 斜め（右上）: ヨーは負・ピッチは正
   assert.deepEqual(app.stickLook(0, -1, 20, 10, false), {yaw_dps: 0, pitch_dps: 10}); // 上に倒すと上を向く
   assert.deepEqual(app.stickLook(0, -1, 20, 10, true), {yaw_dps: 0, pitch_dps: -10}); // 逆転
   assert.deepEqual(app.stickLook(0, 1, 20, 10, true), {yaw_dps: 0, pitch_dps: 10});

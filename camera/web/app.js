@@ -114,11 +114,12 @@ function lookCurve(x) {
 
 /**
  * スティックの倒した量（`dx`・`dy` は中心から半径に対する割合。上は `dy` が負）から `look` の速さを出す。
- * `yaw` はそのまま、`pitch` は「ピッチの上下を逆にする」（端末ごと。spec §1.8）を画面で符号を返す
+ * `yaw_dps` は正が左なので `dx` を反転する（右に倒すと右へ回る）。
+ * `pitch` は「ピッチの上下を逆にする」（端末ごと。spec §1.8）を画面で符号を返す
  * （カメラモジュールは知らない。ui-th §2）。
  */
 function stickLook(dx, dy, yawSpeed, pitchSpeed, invert) {
-  const yaw = Number(yawSpeed) * lookCurve(dx);
+  const yaw = Number(yawSpeed) * lookCurve(-Number(dx));
   let pitch = Number(pitchSpeed) * lookCurve(-Number(dy));
   if (invert) pitch = -pitch;
   return {yaw_dps: yaw, pitch_dps: pitch};

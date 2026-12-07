@@ -1072,7 +1072,7 @@ test('23 スティックで look を送り続け、離すと release_look でや
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + stickBox.width * 0.45, cy, {steps: 3}); // 右に倒す
-    await watcher.waitFor((s) => s.look && (s.look.yaw_dps !== 0 || s.look.pitch_dps !== 0), 2000, 'スティックで look が効く');
+    await watcher.waitFor((s) => s.look && s.look.yaw_dps < 0, 2000, 'スティックで look が効く（右に倒すと右へ回る: yaw_dps は正が左）');
     await page.mouse.up();
     // 離したあと、state.look が 0 に戻る（release_look かタイムアウトで止まる）
     await watcher.waitFor((s) => s.look && s.look.yaw_dps === 0 && s.look.pitch_dps === 0, 2000, '離すと look が 0 になる');
@@ -1326,7 +1326,7 @@ test('30 スティックを倒したまま hold_timeout_ms より長く保つと
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + stickBox.width * 0.45, cy, {steps: 3}); // 右に倒す
-    await watcher.waitFor((s) => s.look && s.look.yaw_dps !== 0, 2000, 'スティックで look が効く');
+    await watcher.waitFor((s) => s.look && s.look.yaw_dps < 0, 2000, 'スティックで look が効く（右に倒すと右へ回る: yaw_dps は正が左）');
     // hold_timeout_ms（400 ms）より長く保つ。この間 state.look が 0 に戻ってはいけない
     // （接続が重いと 1 回分の state が遅れることがあるので、連続で 0 が続いたときだけ失敗とする）
     const deadline = Date.now() + 1500;
