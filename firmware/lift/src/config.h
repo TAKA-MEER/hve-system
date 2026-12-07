@@ -59,6 +59,7 @@ constexpr int LIFT_UI_CLIENTS_MAX = 4;  // **仮**。超えた接続は閉じる
 // lift_core の LIFT_MODULE_LIST_MAX（state.modules の長さ）と同じ値（main.cpp で確かめる）
 constexpr int LIFT_MODULE_MAX_CONN = 6;
 constexpr const char* LIFT_MDNS_NAME = "hve-lift";  // names.md §2
+constexpr uint16_t LIFT_OTA_PORT = 3232;  // ArduinoOTA の既定（-ota.md §1）
 
 // state_encode のバッファ LIFT_STATE_TEXT_MAX は lib/lift_core/cmd_codec.h にある
 // （試験が最大の state を作って長さを測るため。test_cmd_codec）

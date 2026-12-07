@@ -297,6 +297,10 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`LIFT_GOTO_TOL_MM`** | `lift_decide.h` | 10 | **仮**（spec `H-M6`。目標の高さに「着いた」とみなす幅。`WP-LIFT-14`） |
 | `LIFT_STATE_TEXT_MAX` | **`cmd_codec.h`**（`config.h` から移した。native の試験が最大の `state` を作って測れるように） | 2304 | `modules` を 6 本並べ `busy_label` を 48 バイト・名前・IP・`fw` を最大に、`state.arm` も最大（`confirm` が 10 桁・`false` の欄）にした `state` が **1787 バイト**。その約 1.3 倍（`test_state_worst_case_fits_text_max`。`WP-LIFT-13`。`WP-LIFT-18` で 1770 から測り直し。値は変えていない） |
 | `LIFT_MDNS_NAME` / `LIFT_HTTP_PORT` | `config.h` | `hve-lift` / 80 | 旧版 |
+| **`LIFT_OTA_PORT`** | `config.h` | 3232 | ArduinoOTA の既定。[-ota.md](DetailedDesign-ota.md) §1（`WP-LIFT-23`） |
+| **`env:esp32dev_ota`** | `platformio.ini` | `extends = env:esp32dev`・`upload_protocol = espota`・`upload_port = hve-lift.local` | 無線でのファームの更新（`WP-LIFT-23`）。`env:esp32dev_manual` には入れない |
+| **`update`**（`/ws/ui` の昇降部 → 画面のフレーム。`phase`: `start` ／ `failed`） | `main.cpp`・`app.js` | `{"type":"update","phase":"start"}` ／ `{"type":"update","phase":"failed"}` | [-ota.md](DetailedDesign-ota.md) §6（`WP-LIFT-23`）。`/ws/module` には送らない |
+| **`LiftController::update_allowed`**・**`begin_update`**・**`end_update`** | `lift_controller.h` | 更新してよいか・始める・終える（失敗のとき）。`update_allowed` は持ち主がいない・`goto` の実行中でない・直近の `step` のモータへの出力が 0 のすべてを満たすとき真 | [-ota.md](DetailedDesign-ota.md) §2・§3（`WP-LIFT-23`） |
 | ピン・PWM の定数 | `config.h` | 旧版のまま | 旧版 §5 |
 | **`ENC_A_PIN`** / **`ENC_B_PIN`** | `config.h` | 25 / 26 | **仮**（[-hardware.md](DetailedDesign-hardware.md) §1.1） |
 | **`ENC_PPR`** | `config.h` | 360 | E6A2-CW3C（2026-10-25 確定。[-hardware.md](DetailedDesign-hardware.md) §1.1） |
