@@ -385,8 +385,8 @@ std::string body_with_camera_base(const char* value_json) {
 }  // namespace
 
 void test_camera_base_default_and_range() {
-  TEST_ASSERT_EQUAL_INT(1800, LiftSettings().camera_base_mm);
-  TEST_ASSERT_EQUAL_INT(1800, CAMERA_BASE_MM_DEFAULT);
+  TEST_ASSERT_EQUAL_INT(2455, LiftSettings().camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(2455, CAMERA_BASE_MM_DEFAULT);  // 2026-12-07 に下端を 655 mm 上げて 1800 から
   TEST_ASSERT_EQUAL_INT(0, CAMERA_BASE_MM_MIN);
   TEST_ASSERT_EQUAL_INT(5000, CAMERA_BASE_MM_MAX);
   TEST_ASSERT_TRUE(validate_lift_settings(LiftSettings()));
@@ -418,12 +418,12 @@ void test_camera_base_out_of_range_or_wrong_type_is_rejected() {
   }
 }
 
-// 変異 1: NVS に欄が無いと全体が既定値になる（using_defaults を立てる・速さが戻る）・1800 以外で読む
-void test_saved_without_camera_base_reads_1800_and_keeps_other_items() {
+// 変異 1: NVS に欄が無いと全体が既定値になる（using_defaults を立てる・速さが戻る）・既定（2455）以外で読む
+void test_saved_without_camera_base_reads_default_and_keeps_other_items() {
   bool using_defaults = true;
   const LiftSettings s = lift_settings_from_saved(kBodyWithoutStandalone, &using_defaults);
   TEST_ASSERT_FALSE(using_defaults);
-  TEST_ASSERT_EQUAL_INT(1800, s.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(2455, s.camera_base_mm);
   TEST_ASSERT_EQUAL_INT(5, s.up.min_mm_s);
   TEST_ASSERT_EQUAL_INT(25, s.down.init_mm_s);
   TEST_ASSERT_EQUAL_INT(40, s.motor_max_pct);
@@ -437,11 +437,11 @@ void test_saved_camera_base_is_kept_and_bad_saved_camera_base_uses_defaults() {
   TEST_ASSERT_EQUAL_INT(40, s.motor_max_pct);
   s = lift_settings_from_saved(body_with_camera_base("5001").c_str(), &using_defaults);
   TEST_ASSERT_TRUE(using_defaults);
-  TEST_ASSERT_EQUAL_INT(1800, s.camera_base_mm);
+  TEST_ASSERT_EQUAL_INT(2455, s.camera_base_mm);
   TEST_ASSERT_EQUAL_INT(LIFT_MOTOR_MAX_PCT_DEFAULT, s.motor_max_pct);
 }
 
-// 変異 2: 欄の無い PUT で、保存してある 2400 が 1800 に戻る
+// 変異 2: 欄の無い PUT で、保存してある 2400 が既定に戻る
 void test_put_without_camera_base_keeps_current_value() {
   LiftSettings current;
   current.camera_base_mm = 2400;
@@ -525,7 +525,7 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_to_json_writes_margin_and_round_trips);
   RUN_TEST(test_camera_base_default_and_range);
   RUN_TEST(test_camera_base_out_of_range_or_wrong_type_is_rejected);
-  RUN_TEST(test_saved_without_camera_base_reads_1800_and_keeps_other_items);
+  RUN_TEST(test_saved_without_camera_base_reads_default_and_keeps_other_items);
   RUN_TEST(test_saved_camera_base_is_kept_and_bad_saved_camera_base_uses_defaults);
   RUN_TEST(test_put_without_camera_base_keeps_current_value);
   RUN_TEST(test_put_with_camera_base_overrides_current_value);

@@ -57,7 +57,7 @@ AsyncWebSocket ws_module(LIFT_WS_MODULE_PATH);
 
 LiftEsp32Hal hal;
 
-// 上端の閾値は LIFT_TOP_MM（names.md §5.1。1800 mm。-1 に戻すと未設定になり、
+// 上端の閾値は LIFT_TOP_MM（names.md §5.1。1145 mm。-1 に戻すと未設定になり、
 // 上端で止めない）
 LiftController controller(&hal, LIFT_TOP_MM);
 
@@ -440,7 +440,7 @@ void serve_web(AsyncWebServerRequest* request, const char* path) {
 void load_settings() {
   // NVS の文字列から設定を決める（読めない・検証を通らないときは既定値で動き、using_defaults を
   // 立てる。motor_max_pct が無い古い形は全体が既定値、ceiling_standalone が無い古い形は
-  // true で、ceiling_margin_mm が無い古い形は 500 で、camera_base_mm が無い古い形は 1800 で読む。protocol §3）。決め方は lift_settings_from_saved（native で試験する）
+  // true で、ceiling_margin_mm が無い古い形は 500 で、camera_base_mm が無い古い形は 2455 で読む。protocol §3）。決め方は lift_settings_from_saved（native で試験する）
   String saved;
   Preferences prefs;
   if (prefs.begin(LIFT_NVS_NAMESPACE, true)) {

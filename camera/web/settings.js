@@ -40,11 +40,11 @@ const SETTING_CEILING_MARGIN = {
 };
 /* 下端でのカメラの高さ（床から）[mm]（spec Spec-ui.md §2・ui-th §4。昇降部が持つ）。
    昇降部が対応していない（GET に無い）ときは欄を無効にし、PUT にも載せない。
-   画面は 1800 で表示し、「昇降部から取れない」と出す */
+   画面は 2455 で表示し、「昇降部から取れない」と出す */
 const SETTING_BASE = {
   key: 'camera_base_mm', name: '下端でのカメラの高さ', unit: 'mm', abs_low: 0, abs_high: 5000, step: 1,
 };
-const CAMERA_BASE_DEFAULT = 1800;
+const CAMERA_BASE_DEFAULT = 2455;
 /* ヨーの原点取りのセンサのしきい値（spec Spec-ui.md §2.4。カメラモジュールが持ち、昇降部と別に保存する）
    白とみなす値 `on_raw`・白でないとみなす値 `off_raw`。0〜1023 の整数で同じ値は不可。
    `on > off` なら「白で値が上がる」、逆なら下がるセンサとして扱う（UNO 側が向きを決める）。 */
@@ -385,7 +385,7 @@ function onSettingsLoaded(settings) {
   if (ceilNote) {
     ceilNote.textContent = standaloneSupported || marginSupported ? '' : CEILING_UNSUPPORTED_TEXT;
   }
-  // 高さ（下端でのカメラの高さ）。取れないときは 1800 で表示し、「昇降部から取れない」と出す
+  // 高さ（下端でのカメラの高さ）。取れないときは 2455 で表示し、「昇降部から取れない」と出す
   const baseInput = document.getElementById('stBase');
   const baseSupported = settings_draft[SETTING_BASE.key] !== undefined;
   if (baseInput) {

@@ -360,9 +360,9 @@ void test_owner_close_stops_immediately_with_owner_gone() {
 }
 
 // 持ち主が替わっても数え直さない（同じ方向が続く限り数え続ける。上限を逃れられない）。
-// 30 mm/s・全行程 1800 mm の上限は 90 秒
+// 30 mm/s・全行程 1800 mm の上限は 90 秒（数え方の試験なので上端は 1800 を渡す。LIFT_TOP_MM の値に依らない）
 void test_owner_change_does_not_reset_max_run() {
-  RunRig rig(LIFT_TOP_MM);
+  RunRig rig(1800);
   rig.run(0, 60000, ui(1), 1, LiftDir::UP, 30, 30.0);
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   assert_reason(StopReason::NONE, rig.last);
@@ -1347,11 +1347,11 @@ void test_glitch_during_climb_does_not_reset_height() {
   EncoderRig rig;
   rig.land_and_leave();
   // 高いところまで上がった状態にする（上端 LIFT_TOP_MM の手前。連続駆動の上限があるので、数だけ進めておく）
-  rig.hal.set_count(1000 * 1000 / LIFT_UM_PER_COUNT);
+  rig.hal.set_count(700 * 1000 / LIFT_UM_PER_COUNT);
   rig.hal.poll(rig.t);
   rig.run_to(rig.t + 1000, 38);
   TEST_ASSERT_TRUE(rig.last.height_ok);
-  TEST_ASSERT_TRUE(rig.last.height_mm > 1000);
+  TEST_ASSERT_TRUE(rig.last.height_mm > 700);
   TEST_ASSERT_TRUE(rig.last.height_mm < LIFT_TOP_MM - 300);
   // 上昇中に 1 回だけ「押された」と読めた
   rig.hal.set_raw_pressed(true);
@@ -1361,7 +1361,7 @@ void test_glitch_during_climb_does_not_reset_height() {
   rig.hal.set_raw_pressed(false);
   rig.run_to(rig.t + 300, 38);
   TEST_ASSERT_TRUE(rig.last.height_ok);
-  TEST_ASSERT_TRUE(rig.last.height_mm > 1000);  // 0 に戻らない
+  TEST_ASSERT_TRUE(rig.last.height_mm > 700);  // 0 に戻らない
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   assert_reason(StopReason::NONE, rig.last);
 }
@@ -2764,7 +2764,7 @@ void test_goto_climb_stops_when_camera_ceiling_goes_stale() {
 // 変異 6: goto が途切れたら LIFT_CMD_TIMEOUT_MS で止まる
 void test_goto_stops_when_goto_stops_arriving() {
   GotoRig rig(500);
-  rig.fk_goto(1, 1200);
+  rig.fk_goto(1, 1000);  // 上端 LIFT_TOP_MM（1145）より下
   const uint32_t last_goto_at = rig.t;
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   // ちょうど LIFT_CMD_TIMEOUT_MS ではまだ動く

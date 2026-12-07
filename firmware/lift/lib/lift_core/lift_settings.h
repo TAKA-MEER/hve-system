@@ -10,7 +10,7 @@
 constexpr bool LIFT_CEILING_STANDALONE_DEFAULT = true;
 
 // 下端でのカメラの高さ [mm]（spec Spec-ui §2。WP-LIFT-22）。表示だけに使う（判定には使わない）
-constexpr int CAMERA_BASE_MM_DEFAULT = 1800;  // 1800 はユーザー
+constexpr int CAMERA_BASE_MM_DEFAULT = 2455;  // ユーザー（2026-12-07 に下端を 655 mm 上げたので 1800 から改めた）
 constexpr int CAMERA_BASE_MM_MIN = 0;         // 範囲は提案
 constexpr int CAMERA_BASE_MM_MAX = 5000;
 
@@ -39,7 +39,7 @@ struct LiftSettings {
 bool validate_lift_settings(const LiftSettings& settings);
 
 // JSON ⇔ 構造体。形は {"lift_up":{"min":..,"max":..,"init":..},"lift_down":{...},"motor_max_pct":50,
-// "ceiling_standalone":true,"ceiling_margin_mm":500,"camera_base_mm":1800}。読めない JSON・欠けた項目（motor_max_pct を含む）・型の違う値・
+// "ceiling_standalone":true,"ceiling_margin_mm":500,"camera_base_mm":2455}。読めない JSON・欠けた項目（motor_max_pct を含む）・型の違う値・
 // 検証に通らない値は false。
 // ceiling_standalone だけは欠けていてもよく、そのときは ceiling_standalone_if_missing を使う
 // （ほかの項目は捨てない）。NVS は既定（true）、PUT は「いま保存している値」を渡す。
@@ -47,7 +47,7 @@ bool validate_lift_settings(const LiftSettings& settings);
 // ceiling_margin_mm も欠けていてもよく、そのときは ceiling_margin_mm_if_missing を使う
 // （NVS は既定の 500、PUT は「いま保存している値」）。整数でない（小数・文字列・真偽値）・
 // 範囲の外は false（検証の誤り）
-// camera_base_mm も ceiling_margin_mm と同じ（NVS は既定の 1800、PUT は「いま保存している値」）
+// camera_base_mm も ceiling_margin_mm と同じ（NVS は既定の 2455、PUT は「いま保存している値」）
 bool lift_settings_from_json(const char* text, LiftSettings* out,
                              bool ceiling_standalone_if_missing = LIFT_CEILING_STANDALONE_DEFAULT,
                              int ceiling_margin_mm_if_missing = CEILING_MARGIN_MM_DEFAULT,

@@ -11,7 +11,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 | 画面の動き（`app.js`・`settings.js`） | 実装エージェント。新しい配置の要素へつなぎ直す（§1） |
 | カメラの向きの操作 | 画面 → カメラモジュールに **`look`**（2 軸の速さ。送り続ける）を足す（§2）。UNO は変えない（`M` 行はピッチの目標角とヨーの速さを別々に持つので、2 軸を同時に無段階で動かせる） |
 | 視点リセット | 画面 → カメラモジュールに **`view_reset`** を足す。`YawHome` に「前へ向ける」を足す（§3） |
-| 下端でのカメラの高さ | **昇降部の設定 `camera_base_mm`**（既定 1800）。カメラモジュールは中継する。高さを床からに直すのは画面だけ（§4） |
+| 下端でのカメラの高さ | **昇降部の設定 `camera_base_mm`**（既定 2455。2026-12-07 に 1800 から）。カメラモジュールは中継する。高さを床からに直すのは画面だけ（§4） |
 | 端末ごとの設定 | ブラウザの `localStorage`（§5） |
 
 ## 1. 画面（両方）
@@ -140,7 +140,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 
 | 所 | 形 |
 | --- | --- |
-| 昇降部の設定 | `GET`/`PUT /api/settings` の `camera_base_mm`（整数 mm。`CAMERA_BASE_MM_DEFAULT` 1800・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000）。**`ceiling_margin_mm` と同じく欠けてもよい**（NVS に無い → 1800 として読み `using_defaults` にしない／`PUT` に無い → 今の値を保つ／整数でない・範囲外 → `400` でほかも保存しない）。判定には使わない（表示だけ） |
+| 昇降部の設定 | `GET`/`PUT /api/settings` の `camera_base_mm`（整数 mm。`CAMERA_BASE_MM_DEFAULT` 2455・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000）。**`ceiling_margin_mm` と同じく欠けてもよい**（NVS に無い → 1800 として読み `using_defaults` にしない／`PUT` に無い → 今の値を保つ／整数でない・範囲外 → `400` でほかも保存しない）。判定には使わない（表示だけ） |
 | 偽の昇降部 2 つ（`tools/`） | 同じ形で持つ |
 | カメラモジュール | `GET /api/settings` に昇降部の `camera_base_mm` を載せる（昇降部が返さなければ載せない）。`PUT` は昇降部が対応しているときだけ中継（`ceiling_margin_mm` と同じ扱い） |
 | 画面 | 高さの表示 ＝ `camera_base_mm + height_mm`（`height_ok` が偽なら「読めない」）。目標の入力 − `camera_base_mm` を `target_mm` として送る。**設定が取れないときは 1800 で表示し**、設定の「高さ」区分に「昇降部から取れない」と出す |
@@ -175,6 +175,6 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 | `view_reset_yaw_dps` | `params.toml` | 30 | **仮** |
 | `view_reset_margin_deg` | `params.toml` | 3 | **仮**（白線を抜けてから余分に進む角度） |
 | `view_reset_pass_max_deg` | `params.toml` | 40 | **仮**（0° を越えても白線が無いと諦めるまで。`yaw_home_width_max_deg` ÷ 2 ＋ 10） |
-| `camera_base_mm` / `CAMERA_BASE_MM_DEFAULT` / `_MIN` / `_MAX` | 昇降部の設定・`firmware/lift` | 1800 / 0 / 5000 | spec §2（1800 はユーザー。範囲は提案） |
+| `camera_base_mm` / `CAMERA_BASE_MM_DEFAULT` / `_MIN` / `_MAX` | 昇降部の設定・`firmware/lift` | 2455 / 0 / 5000 | spec §2（ユーザー。2026-12-07 に 1800 から。範囲は提案） |
 | `recent_fault_ms` | 両方の画面の定数 | 180000 | th-system と同じ（約 3 分） |
 | `hve.camControl` / `hve.pitchInvert` | `localStorage` | §5 | §5 |

@@ -1,11 +1,15 @@
 """偽の昇降部（`FakeLift`）の連続駆動の上限（spec #4b・`MAX_RUN`）。
 
-上限は「全行程 1800 mm の 150 %」を**目標の速さ**で進んだとみなした距離で数える
-（30 mm/s なら 90 秒）。固定の時間ではない。
+上限は「全行程の 150 %」を**目標の速さ**で進んだとみなした距離で数える。固定の時間ではない。
+全行程は上端 `LIFT_TOP_MM`（2026-12-07 に下端を 655 mm 上げて 1145 mm）。
+数え方の試験は上端の値に依らないよう、全行程を 1800 mm にして確かめる（30 mm/s なら 90 秒）。
 """
 
 from __future__ import annotations
 
+import pytest
+
+from hve_camera.hw import fake_lift
 from hve_camera.hw.fake_lift import FakeLift
 from tests.cam_support import ManualClock
 
@@ -23,6 +27,21 @@ async def _drive(lift: FakeLift, clock: ManualClock, until_ms: int, speed: int, 
     return reason
 
 
+@pytest.fixture
+def top_1800(monkeypatch):
+    monkeypatch.setattr(fake_lift, "LIFT_TOP_MM", 1800)
+
+
+async def test_top_is_the_raised_bottom_value() -> None:
+    """上端 1145 mm で、30 mm/s なら 1 717 500 µm を超える 57 300 ms 付近で止まる。"""
+    assert fake_lift.LIFT_TOP_MM == 1145
+    clock = ManualClock(1000.0)
+    lift = FakeLift(clock)
+    assert await _drive(lift, clock, 1000 + 57000, 30) == "NONE"
+    assert await _drive(lift, clock, 1000 + 57600, 30) == "MAX_RUN"
+
+
+@pytest.mark.usefixtures("top_1800")
 async def test_max_run_at_30_mm_s_stops_just_after_90_s() -> None:
     clock = ManualClock(1000.0)
     lift = FakeLift(clock)
@@ -33,6 +52,7 @@ async def test_max_run_at_30_mm_s_stops_just_after_90_s() -> None:
     assert await _drive(lift, clock, 1000 + 90200, 30) == "MAX_RUN"
 
 
+@pytest.mark.usefixtures("top_1800")
 async def test_max_run_sums_distance_when_target_speed_changes() -> None:
     """10 mm/s で 60 秒のあと 60 mm/s に上げても、その場では止まらない。"""
     clock = ManualClock(1000.0)
@@ -44,6 +64,7 @@ async def test_max_run_sums_distance_when_target_speed_changes() -> None:
     assert await _drive(lift, clock, 1000 + 95200, 60) == "MAX_RUN"
 
 
+@pytest.mark.usefixtures("top_1800")
 async def test_max_run_allows_the_opposite_direction() -> None:
     clock = ManualClock(1000.0)
     lift = FakeLift(clock)

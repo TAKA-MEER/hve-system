@@ -28,8 +28,8 @@ const video_probe_ms = 1500;      // 映像：配信が居るかを見直す周�
 const video_probe_fail_count = 2; // 映像：確かめがこの回数続けて失敗したら「映像がありません」を出す（1 回では出さない）
 const zoom_max = 4;               // デジタルズームの上限
 const zoom_step = 0.5;            // 「＋」「−」の 1 段
-const lift_gauge_full_mm = 1800;  // 高さのゲージの満量（上端が未設定のあいだ）
-const camera_base_default_mm = 1800; // 下端でのカメラの高さ（床から）。設定が取れないときの既定（ui-th §4）
+const lift_gauge_full_mm = 1145;  // 高さのゲージの満量（上端が未設定のあいだ）
+const camera_base_default_mm = 2455; // 下端でのカメラの高さ（床から）。設定が取れないときの既定（ui-th §4）
 const recent_fault_ms = 180000;   // 直近の異常を残す時間（th-system と同じ。約 3 分。ui-th §1.2）
 const look_deadzone = 0.12;       // スティックの遊び（仮。実機で決める。ui-th §2）
 const look_exp = 1.6;             // スティックの曲線の指数（仮。実機で決める。ui-th §2）
@@ -163,7 +163,7 @@ function readPitchInvert(store) {
 
 /**
  * 床からの高さ（`camera_base_mm + height_mm`）。`height_ok` が偽なら `null`（「読めない」）。
- * 設定が取れないときは呼び出し側で `camera_base_default_mm`（1800）を渡す
+ * 設定が取れないときは呼び出し側で `camera_base_default_mm`（2455）を渡す
  */
 function floorHeightMm(baseMm, heightMm, heightOk) {
   if (heightOk === false) return null;
@@ -172,7 +172,7 @@ function floorHeightMm(baseMm, heightMm, heightOk) {
 }
 
 /**
- * 下端でのカメラの高さ（床から）`camera_base_mm`。取れなかったり有限でないときだけ既定（1800）。
+ * 下端でのカメラの高さ（床から）`camera_base_mm`。取れなかったり有限でないときだけ既定（2455）。
  * **`0` は範囲（0〜5000）の内側の正しい値なので既定に化けさせない**（`Number(x) || 既定` は 0 を落とす）。
  */
 function baseMm(settings) {

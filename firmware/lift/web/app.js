@@ -12,8 +12,8 @@ const ui_state_timeout_ms = 1000;
 const ui_tick_ms = 500;
 const ui_goto_grace_ms = 1000;
 const recent_fault_ms = 180000;   // 直近の異常を残す時間（th-system と同じ。DetailedDesign-ui-th.md §7）
-const lift_gauge_full_mm = 1800;  // 高さのゲージの満量（モックアップの GAUGE_FULL）
-const CAMERA_BASE_MM_DEFAULT = 1800; // 下端でのカメラの高さの既定（昇降部が返さないとき・取れないときの表示）
+const lift_gauge_full_mm = 1145;  // 高さのゲージの満量（モックアップの GAUGE_FULL）
+const CAMERA_BASE_MM_DEFAULT = 2455; // 下端でのカメラの高さの既定（昇降部が返さないとき・取れないときの表示）
 const CAMERA_BASE_MM_MIN = 0;
 const CAMERA_BASE_MM_MAX = 5000;
 
@@ -398,7 +398,7 @@ let goto_timer = null;
 let goto_streak = 0;
 let goto_band = '';
 let settings_draft = null;
-let base_value = CAMERA_BASE_MM_DEFAULT; // 設定の camera_base_mm（取れなければ 1800）
+let base_value = CAMERA_BASE_MM_DEFAULT; // 設定の camera_base_mm（取れなければ 2455）
 let base_available = true;               // false のとき「昇降部から取れない」を出す
 let recent_fault = null;                 // 直近の異常 {text, at}
 let update_phase = null;                 // ファームの無線更新の phase（'start' / 'failed' / null）
@@ -751,7 +751,7 @@ function render() {
   $('stProv').textContent = state.provisional && state.provisional.length
     ? provisionalText(state.provisional) : 'なし';
   if (!base_available) {
-    $('stBaseNote').textContent = '昇降部から取れない（表示は 1800 mm で出しています）';
+    $('stBaseNote').textContent = '昇降部から取れない（表示は 2455 mm で出しています）';
   } else if (!$('stBase').matches(':focus')) {
     $('stBase').value = String(base);
     $('stBaseNote').textContent = '';
