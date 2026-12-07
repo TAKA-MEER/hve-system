@@ -256,8 +256,10 @@ function pillFor(state, gotoMode, stale) {
   return {text: '', tone: ''};
 }
 /** 下段の異常（§1.2。平常は空。直近の異常は別に扱う） */
-function faultEntries(state, stale) {
+function faultEntries(state, stale, update_phase) {
   const entries = [];
+  const update = updateText(update_phase);
+  if (update) entries.push({cls: 'ab', blink: false, text: update});
   if (stale) entries.push({cls: 'ab', blink: false, text: '昇降部と切断'});
   if (state) {
     if (!stale) {
@@ -360,6 +362,20 @@ function provisionalText(names) {
   return `仮値で動作中（実測で確定するまで。ここでは変えられない）: ${body}`;
 }
 
+/* --- ファームの無線更新（WP-LIFT-23。-ota.md §5。昇降部 → 画面の update フレーム） --- */
+const UPDATE_START_TEXT = 'ファームを更新中です。終わると昇降部が再起動します';
+const UPDATE_FAILED_TEXT = '更新に失敗しました（前の版のまま動いています）';
+/** update フレームの phase から表示の文言（無ければ null） */
+function updateText(phase) {
+  if (phase === 'start') return UPDATE_START_TEXT;
+  if (phase === 'failed') return UPDATE_FAILED_TEXT;
+  return null;
+}
+/** update の phase で操作のボタンを無効にするか（start の間だけ） */
+function updateDisablesButtons(phase) {
+  return phase === 'start';
+}
+
 /* --- 画面の状態 --- */
 let socket = null;
 let last_state = null;
@@ -385,6 +401,7 @@ let settings_draft = null;
 let base_value = CAMERA_BASE_MM_DEFAULT; // 設定の camera_base_mm（取れなければ 1800）
 let base_available = true;               // false のとき「昇降部から取れない」を出す
 let recent_fault = null;                 // 直近の異常 {text, at}
+let update_phase = null;                 // ファームの無線更新の phase（'start' / 'failed' / null）
 let why_el = null;
 let why_timer = 0;
 
@@ -447,6 +464,11 @@ function connect() {
   socket.addEventListener('message', (event) => {
     let data = null;
     try { data = JSON.parse(event.data); } catch (error) { return; }
+    if (data && data.type === 'update') {
+      if (updateText(data.phase)) update_phase = data.phase;
+      render();
+      return;
+    }
     if (!data || data.t !== 'state') return;
     last_state = data;
     last_state_at_ms = nowMs();
@@ -638,7 +660,7 @@ function renderHeader(stale) {
   pillEl.textContent = pill.text;
   pillEl.dataset.tone = pill.tone;
   // 下段
-  const entries = faultEntries(state, stale);
+  const entries = faultEntries(state, stale, update_phase);
   const now = Date.now();
   if (entries.length) {
     recent_fault = {text: entries[0].text, at: now};
@@ -696,27 +718,31 @@ function render() {
   arm_confirm_stop = confirm.stop;
   $('armConfirm').classList.toggle('show', confirm.show);
 
+  // ファームの無線更新の途中は操作のボタンを無効にする（failed で元に戻す）
+  const updating = updateDisablesButtons(update_phase);
+  const updateWhy = updating ? UPDATE_START_TEXT : null;
+
   // トグル（停止する │ 目標の高さへ）
   const input = $('gotoTarget');
   const togg = toggleState(input ? input.value : '', base, state.height_mm, state.height_ok, !!goto_mode);
   const goBtn = $('gotoGo');
   const stopBtn = $('gotoStop');
-  goBtn.classList.toggle('can', togg.goCan);
-  goBtn.classList.toggle('next', togg.goCan);
-  setDis(goBtn, togg.goCan ? null : togg.goWhy);
-  stopBtn.classList.toggle('can', togg.stopCan);
-  setDis(stopBtn, togg.stopCan ? null : togg.stopWhy);
+  goBtn.classList.toggle('can', updating ? false : togg.goCan);
+  goBtn.classList.toggle('next', updating ? false : togg.goCan);
+  setDis(goBtn, updateWhy || (togg.goCan ? null : togg.goWhy));
+  stopBtn.classList.toggle('can', updating ? false : togg.stopCan);
+  setDis(stopBtn, updateWhy || (togg.stopCan ? null : togg.stopWhy));
   $('app').classList.toggle('auto', !!goto_mode);
 
   // 下端へ
   const bottomBtn = $('gotoBottom');
-  setDis(bottomBtn, goto_mode ? '移動中です' : state.bottom === true ? 'すでに下端です' : null);
+  setDis(bottomBtn, updateWhy || (goto_mode ? '移動中です' : state.bottom === true ? 'すでに下端です' : null));
 
   // ホールド（押せないときは .dis＋吹き出し）
   const confirmWhy = confirm.show ? '測定機構の確認待ち' : null;
   const cutWhy = stale ? '昇降部と切断' : null;
   document.querySelectorAll('.hold').forEach((b) => {
-    setDis(b, cutWhy || confirmWhy || (b.dataset.axis === 'lift_down' && state.bottom === true && state.dir === 'stop' && !goto_mode ? '下端です' : null));
+    setDis(b, updateWhy || cutWhy || confirmWhy || (b.dataset.axis === 'lift_down' && state.bottom === true && state.dir === 'stop' && !goto_mode ? '下端です' : null));
   });
 
   // 設定の「端末と接続」
@@ -956,6 +982,7 @@ if (typeof module === 'object' && module !== null) {
     ownerText, buttonNoteText, moveText, stateStale,
     ownerBusyLabel, modulesText, armNoticeText, armHomeWarnText, armConfirmView, armConfirmMessage, armStatusText,
     validateSettingsDraft, validateCameraBase, settingsErrorText, provisionalText,
+    updateText, updateDisablesButtons, UPDATE_START_TEXT, UPDATE_FAILED_TEXT,
     SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_CAMERA_BASE, MOTOR_NOTE,
   };
 }

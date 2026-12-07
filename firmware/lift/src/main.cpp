@@ -5,6 +5,7 @@
 // 判定そのものは lib/lift_core（LiftController / lift_decide）の中。
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <ArduinoOTA.h>
 #include <ESPAsyncWebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
@@ -620,7 +621,40 @@ void start_mdns() {
     return;
   }
   MDNS.addService("http", "tcp", LIFT_HTTP_PORT);
+  MDNS.enableArduino(LIFT_OTA_PORT, false);  // espota が hve-lift.local を引けるように（-ota.md §4）
   Serial.printf("[mdns] http://%s.local:%u/（画面）\n", LIFT_MDNS_NAME, LIFT_HTTP_PORT);
+}
+
+// /ws/ui へだけ update フレームを送る（/ws/module には送らない。-ota.md §3）
+void send_update_frame(const char* phase) {
+  char text[64];
+  std::snprintf(text, sizeof(text), "{\"type\":\"update\",\"phase\":\"%s\"}", phase);
+  ws_ui.textAll(text);
+}
+
+// ArduinoOTA を始める（WiFi に初めて繋がったとき 1 回。-ota.md §4。パスワードはかけない）
+void start_ota() {
+  ArduinoOTA.setHostname(LIFT_MDNS_NAME);
+  ArduinoOTA.setPort(LIFT_OTA_PORT);
+  ArduinoOTA.setMdnsEnabled(false);  // mDNS は start_mdns() が持つ
+  ArduinoOTA.onStart([]() {
+    controller.begin_update();
+    controller.step(millis());  // モータへ停止を出す
+    send_update_frame("start");
+    Serial.println("[ota] 更新を始めます");
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("[ota] 書き終えました。再起動します");
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("[ota] 失敗しました（%u）。前の版のまま動きます\n", static_cast<unsigned>(error));
+    PendingEvent event;
+    while (take_pending_event(&event)) {
+    }  // 更新の途中に積まれたイベントを全部捨てる
+    controller.end_update();
+    send_update_frame("failed");
+  });
+  ArduinoOTA.begin();
 }
 
 // 無線が落ちていたら張り直す。mDNS は繋がったときに 1 回だけ始める
@@ -637,6 +671,7 @@ void poll_wifi(uint32_t now) {
   if (WiFi.status() == WL_CONNECTED) {
     if (!mdns_started) {
       start_mdns();
+      start_ota();
       mdns_started = true;
       Serial.print("[wifi] 接続しました IP: ");
       Serial.println(WiFi.localIP());
@@ -699,6 +734,10 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  // 更新してよいときだけ ArduinoOTA を回す（呼ばなければ招待に答えない。-ota.md §2）
+  if (controller.update_allowed(now)) {
+    ArduinoOTA.handle();
+  }
 
   // 1) WS のタスクが積んだイベントを全部受ける
   PendingEvent event;

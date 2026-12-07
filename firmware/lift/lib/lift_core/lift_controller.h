@@ -89,6 +89,17 @@ class LiftController {
   // main.cpp は起動時と PUT の成功時に、設定の項目を 1 つずつでなくこれを呼ぶ
   void apply_settings(const LiftSettings& settings);
 
+  // --- ファームの無線更新（WP-LIFT-23。-ota.md §2・§3）---
+
+  // 更新してよいか（持ち主がいない・goto の実行中でない・直近の step のモータへの出力が 0）
+  bool update_allowed(uint32_t now_ms) const;
+
+  // 更新を始める。以後 on_hold・on_goto・on_arm_confirm を無視し、step はモータへ停止を出す
+  void begin_update();
+
+  // 更新を終える（失敗のとき）。更新前の持ち主・hold・goto は残さない
+  void end_update();
+
   // 判定して、その結果をモータへ出して、状態を更新する
   LiftState step(uint32_t now_ms);
 
@@ -163,7 +174,7 @@ class LiftController {
 
   LiftHal* hal_;
   int top_mm_;
-  LiftArbiter arbiter_;
+  mutable LiftArbiter arbiter_;  // update_allowed(now) が timeout を確かめるため
   // --- 測定機構 ---
   int arm_conn_id_ = -1;                 // いまの role: arm の接続（無ければ -1）。1 本だけ
   bool arm_attached_ = false;            // 一度でも arm を受けた（確認で答えると戻る）
@@ -200,6 +211,7 @@ class LiftController {
   int ceiling_margin_mm_ = CEILING_MARGIN_MM_DEFAULT;  // set_ceiling_margin_mm で持たせる
   int motor_max_pct_ = LIFT_MOTOR_MAX_PCT_DEFAULT;  // モータへの出力の上限 [%]。set_motor_max_pct で持たせる
   int last_duty_ = 0;          // 直前にモータへ出したデューティ（‰。#8a の「動かしている」判定用）
+  bool updating_ = false;       // ファームの無線更新の途中（WP-LIFT-23）
   uint32_t loop_at_ms_ = 0;    // SpeedLoop を最後に進めた時刻
   bool loop_started_ = false;  // SpeedLoop を進めたことがあるか
   LiftDir loop_dir_ = LiftDir::STOP;  // SpeedLoop が持っている向き

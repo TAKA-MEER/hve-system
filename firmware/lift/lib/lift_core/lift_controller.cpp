@@ -301,6 +301,9 @@ bool LiftController::height_usable(uint32_t now_ms) const {
 }
 
 void LiftController::on_hold(const ConnId& conn, const HoldMsg& hold, uint32_t now_ms) {
+  if (updating_) {
+    return;  // 更新の途中は新しい操作を受け付けない（-ota.md §3）
+  }
   // observe の接続からは昇降を命じられない（捨てる。protocol-modules §2.1）
   if (conn.kind == ConnKind::MODULE && is_observer(conn.id)) {
     return;
@@ -318,6 +321,9 @@ void LiftController::on_hold(const ConnId& conn, const HoldMsg& hold, uint32_t n
 }
 
 void LiftController::on_goto(const ConnId& conn, const GotoMsg& go, uint32_t now_ms) {
+  if (updating_) {
+    return;  // 更新の途中は新しい操作を受け付けない（-ota.md §3）
+  }
   if (conn.kind == ConnKind::MODULE && is_observer(conn.id)) {
     return;  // observe の接続からは昇降を命じられない
   }
@@ -446,6 +452,9 @@ void LiftController::on_arm(const ConnId& conn, const ArmMsg& arm, uint32_t now_
 }
 
 bool LiftController::on_arm_confirm(const ConnId& conn, const ArmConfirmMsg& confirm) {
+  if (updating_) {
+    return false;  // 更新の途中は新しい操作を受け付けない（-ota.md §3）
+  }
   // 確認できるのは昇降部の画面（/ws/ui）だけ。確認待ちで、番号が直前の step が出したものと同じときだけ
   // 受ける（古いダイアログの遅れた押下で、新しい止めを解かない。press と同じ考え）
   if (conn.kind != ConnKind::UI) {
@@ -524,7 +533,54 @@ void LiftController::apply_settings(const LiftSettings& settings) {
   set_ceiling_margin_mm(settings.ceiling_margin_mm);
 }
 
+bool LiftController::update_allowed(uint32_t now_ms) const {
+  arbiter_.tick(now_ms);  // 途絶えた持ち主は無いものとして確かめる
+  ConnId owner;
+  int press = 0;
+  if (arbiter_.owner(&owner, &press)) {
+    return false;  // 持ち主がいる（画面・上部モジュール・アームの制御器・物理ボタン）
+  }
+  if (goto_live_) {
+    return false;
+  }
+  if (last_duty_ != 0) {
+    return false;  // 直近の step のモータへの出力が 0 でない
+  }
+  return true;
+}
+
+void LiftController::begin_update() {
+  updating_ = true;
+  // 持ち主・hold・goto の片付けは end_update() がする。ここでは step がモータへ
+  // 停止を出すこと（更新の途中はモータへ出さない）と、新しい操作を無視することだけを決める
+}
+
+void LiftController::end_update() {
+  updating_ = false;
+  ConnId owner;
+  int press = 0;
+  if (arbiter_.owner(&owner, &press)) {
+    arbiter_.on_release(owner, press);
+  }
+  has_owner_cmd_ = false;
+  owner_cmd_ = OwnerCmd();
+  had_owner_ = false;
+  end_goto(StopReason::CMD_STOP);
+  idle_reason_ = StopReason::CMD_STOP;
+}
+
 LiftState LiftController::step(uint32_t now_ms) {
+  if (updating_) {
+    // 更新の途中はモータへ停止を出す（-ota.md §3）
+    hal_->motor_set(LiftDir::STOP, 0);
+    last_duty_ = 0;
+    turning_ = false;
+    run_at_ms_ = now_ms;
+    state_.dir = LiftDir::STOP;
+    state_.duty = 0;
+    state_.has_owner = false;
+    return state_;
+  }
   // 測定機構の #4e（protocol-arm §5・§7・§8）。止め始めるたびに確認の番号を 1 増やし、
   // そのとき持ち主を離す（解けたあとは、#4e の前から押していた同じ press では動き出さず、
   // 新しく押し始めた操作でなければ動かない。spec Spec-module §4）

@@ -486,3 +486,19 @@ test('camera_base_mm が 0 のとき 1800 に化けない（0 は正しい値）
   assert.equal(app.targetFromFloor('2300', null), 500);
   assert.equal(app.targetFromFloor('2300', 'x'), 500);
 });
+
+test('update の start で操作のボタンを無効にし、failed で元に戻す（WP-LIFT-23）', () => {
+  assert.equal(app.updateDisablesButtons('start'), true);
+  assert.equal(app.updateDisablesButtons('failed'), false);
+  assert.equal(app.updateDisablesButtons(null), false);
+  assert.equal(app.updateText('start'), 'ファームを更新中です。終わると昇降部が再起動します');
+  assert.equal(app.updateText('failed'), '更新に失敗しました（前の版のまま動いています）');
+  assert.equal(app.updateText(null), null);
+  // faultEntries（下段の通知）にも同じ文言が出る
+  const startEntries = app.faultEntries(null, false, 'start');
+  assert.ok(startEntries.some((e) => e.text === app.UPDATE_START_TEXT));
+  const failedEntries = app.faultEntries(null, false, 'failed');
+  assert.ok(failedEntries.some((e) => e.text === app.UPDATE_FAILED_TEXT));
+  const idleEntries = app.faultEntries(null, false, null);
+  assert.ok(!idleEntries.some((e) => e.text === app.UPDATE_START_TEXT));
+});
