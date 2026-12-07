@@ -129,6 +129,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 21（2026-12-07。昇降部のファームをネットワーク経由で更新する。spec [Spec-safety.md](../spec/Spec-safety.md) §5・[-ota.md](DetailedDesign-ota.md)）**: `WP-LIFT-23` だけ。**互換**: 上部モジュールとの取り決めは変えない（`update` は `/ws/ui` だけ）。次に USB で書き込んだ版から無線で更新できる。
 
+**段階 22（2026-12-07。昇降機の下端を 655 mm 上げた〈機械の上端はそのまま〉。spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b・[Spec-ui.md](../spec/Spec-ui.md) §2）**: `WP-LIFT-24` だけ。値を変えるだけで、取り決めの形は変えない。**ESP32 に保存済みの `camera_base_mm` は書き換わらない**（いまの ESP32 は `WP-LIFT-22` の前の版なので、次に書き込むと NVS に無く新しい既定 2455 になる）。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -973,3 +975,23 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   6. `end_update` のあと、前の持ち主の hold が残っていて動き出す
   7. 画面が `update` の `start` でボタンを無効にしない
 - `main.cpp` の配線（`handle()` を条件の外で呼ぶ・`onStart` で `step` を呼ばない・`onError` で積んだイベントを捨てない）は native では縛れないので、実装管理担当が差分を目で見て、実機で確かめる
+
+### `WP-LIFT-24` 下端を 655 mm 上げた値に揃える
+
+- 読む節: spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b、[Spec-ui.md](../spec/Spec-ui.md) §2、[Spec-open.md](../spec/Spec-open.md) §3 の 2026-12-07 の行
+- 変える値（すべての置き場で揃える）:
+
+| 値 | 旧 | 新 | 置き場（主なもの。ほかにもあれば揃える） |
+| --- | --- | --- | --- |
+| 下端でのカメラの高さの既定 `camera_base_mm` | 1800 | **2455** | `lift_settings.h` `CAMERA_BASE_MM_DEFAULT`・`camera/hve_camera/settings.py`・`firmware/lift/web/app.js`・`camera/web/app.js`（取れないときの既定と、その文言）・偽の昇降部 2 つ（`tools/fake_lift_server.py`・`camera/hve_camera/hw/fake_lift.py`） |
+| 上端の閾値 `LIFT_TOP_MM`（仮） | 1800 | **1145** | `lift_decide.h`・偽の昇降部 2 つの `LIFT_TOP_MM`・画面 2 つの高さのゲージの満量 `lift_gauge_full_mm` |
+| 上端が未設定のときの全行程 `LIFT_STROKE_FALLBACK_MM`（仮） | 1900 | **1245** | `lift_decide.h` |
+
+- 作るもの: 上の値の変更・それに合わせた試験の期待値（**試験の中の 1800 が「上端」「既定」の意味のときだけ直す。時刻〈ms〉や任意の高さの 1800・1900 は変えない**）・新しい値を縛る試験（旧の値に戻すと赤）・`lift_core_version` を上げる・-names.md・-protocol.md・-ui-th.md の値・**`docs/使い方.md`**（既定の値・上端の値が書いてある所）
+- 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`.venv/bin/python -m pytest tools/tests`・`.venv38/bin/python -m pytest camera/tests`・`node --test firmware/lift/web/tests/web.test.js`・`node --test camera/web/tests/web.test.js` が通る。次の変異がそれぞれ赤:
+  1. `CAMERA_BASE_MM_DEFAULT`（ファーム）を 1800 に戻す
+  2. `LIFT_TOP_MM`（ファーム）を 1800 に戻す
+  3. `LIFT_STROKE_FALLBACK_MM` を 1900 に戻す
+  4. カメラモジュールの `CAMERA_BASE_MM_DEFAULT` を 1800 に戻す
+  5. 偽の昇降部（それぞれ）の既定・上端を 1800 に戻す
+  6. 画面（それぞれ）の取れないときの既定を 1800 に戻す
