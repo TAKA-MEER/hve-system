@@ -454,8 +454,21 @@ def _run(lift: FakeLift, conn: int, start: int, end: int, speed: int) -> str:
     return reason
 
 
-def test_max_run_at_30_mm_s_stops_just_after_90_s():
+def test_top_and_max_run_use_the_raised_bottom_values():
+    """2026-12-07 に下端を 655 mm 上げた: 上端 1145 mm・連続駆動の上限は 1145 mm の 150 %。"""
+    assert fake.LIFT_TOP_MM == 1145
+    assert fake.CAMERA_BASE_MM_DEFAULT == 2455
+    lift = FakeLift()
+    conn = module_conn(lift)
+    # 30 mm/s で 1 717 500 µm を超えるのは 57 300 ms（100 ms 刻み）
+    assert _run(lift, conn, 1000, 1000 + 57200, 30) == "NONE"
+    assert _run(lift, conn, 1000 + 57300, 1000 + 57300, 30) == "MAX_RUN"
+
+
+# 以下の 3 つは数え方の試験。上端の値に依らないよう、全行程を 1800 mm にして確かめる
+def test_max_run_at_30_mm_s_stops_just_after_90_s(monkeypatch):
     """連続駆動の上限は全行程 1800 mm の 150 %（目標の速さで数える。30 mm/s なら 90 秒）。"""
+    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
     lift = FakeLift()
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 60000, 30) == "NONE"  # 固定 10 秒なら止まっている
@@ -463,8 +476,9 @@ def test_max_run_at_30_mm_s_stops_just_after_90_s():
     assert _run(lift, conn, 1000 + 90100, 1000 + 90100, 30) == "MAX_RUN"
 
 
-def test_max_run_sums_distance_when_target_speed_changes():
+def test_max_run_sums_distance_when_target_speed_changes(monkeypatch):
     """10 mm/s で 60 秒のあと 60 mm/s に上げても、その場では止まらない。"""
+    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
     lift = FakeLift()
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 60000, 10) == "NONE"
@@ -473,7 +487,8 @@ def test_max_run_sums_distance_when_target_speed_changes():
     assert _run(lift, conn, 1000 + 95100, 1000 + 95100, 60) == "MAX_RUN"
 
 
-def test_max_run_allows_the_opposite_direction():
+def test_max_run_allows_the_opposite_direction(monkeypatch):
+    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
     lift = FakeLift()
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 90100, 30) == "MAX_RUN"
@@ -830,9 +845,9 @@ def test_goto_moves_to_the_target_and_arrives_without_restarting():
     assert state["dir"] == "stop" and state["reason"] == "ARRIVED"
     assert abs(state["height_mm"] - 830) <= fake.LIFT_GOTO_TOL_MM
     # 同じ press の goto では動き出さない。新しい press なら動く
-    send_goto(lift, ss, now + 100, target=1200, ceiling=FAR)
+    send_goto(lift, ss, now + 100, target=1100, ceiling=FAR)
     assert lift.step(now + 150)["dir"] == "stop"
-    send_goto(lift, ss, now + 200, press=2, target=1200, ceiling=FAR)
+    send_goto(lift, ss, now + 200, press=2, target=1100, ceiling=FAR)
     assert lift.step(now + 250)["dir"] == "up"
 
 
@@ -863,7 +878,7 @@ def test_goto_up_obeys_the_ceiling_like_hold():
     lift = FakeLift()
     lift.height_mm = 800
     ss = named_conn(lift, name="ss", sensor=True)
-    send_goto(lift, ss, 1000, target=1200, ceiling=NEAR)
+    send_goto(lift, ss, 1000, target=1100, ceiling=NEAR)
     state = lift.step(1050)
     assert state["dir"] == "stop" and state["reason"] == "CEILING_NEAR"
     assert state["goto"]["status"] == "NOT_ARRIVED" and state["goto"]["reason"] == "CEILING_NEAR"
@@ -873,10 +888,10 @@ def test_goto_of_a_module_without_sensor_uses_the_source():
     lift = FakeLift()
     cam = named_conn(lift, name="hve-cam", sensor=True)
     ss = named_conn(lift, name="ss", sensor=False)
-    send_goto(lift, ss, 1000, target=1200)
+    send_goto(lift, ss, 1000, target=1100)
     assert lift.step(1050)["reason"] == "CEILING_STALE"
     lift.on_ceiling(cam, dict(FAR), 1100)
-    send_goto(lift, ss, 1100, target=1200)
+    send_goto(lift, ss, 1100, target=1100)
     assert lift.step(1150)["dir"] == "up"
 
 
@@ -884,7 +899,7 @@ def test_goto_is_preempted_by_a_newer_press_from_someone_else():
     lift = FakeLift()
     ss = named_conn(lift, name="ss", sensor=True)
     cam = named_conn(lift, name="hve-cam", sensor=True)
-    send_goto(lift, ss, 1000, target=1500, ceiling=FAR)
+    send_goto(lift, ss, 1000, target=1100, ceiling=FAR)
     assert lift.step(1050)["goto"]["status"] == "MOVING"
     go(lift, cam, 1100, ceiling=FAR, direction="down")
     state = lift.step(1150)
@@ -895,12 +910,12 @@ def test_goto_is_preempted_by_a_newer_press_from_someone_else():
 def test_goto_release_and_timeout_report_not_arrived():
     lift = FakeLift()
     ss = named_conn(lift, name="ss", sensor=True)
-    send_goto(lift, ss, 1000, target=1500, ceiling=FAR)
+    send_goto(lift, ss, 1000, target=1100, ceiling=FAR)
     lift.step(1050)
     lift.on_release(ss, 1)
     state = lift.step(1100)
     assert state["goto"]["status"] == "NOT_ARRIVED" and state["goto"]["reason"] == "CMD_STOP"
-    send_goto(lift, ss, 1200, press=2, target=1500, ceiling=FAR)
+    send_goto(lift, ss, 1200, press=2, target=1100, ceiling=FAR)
     lift.step(1250)
     state = lift.step(1200 + fake.LIFT_CMD_TIMEOUT_MS + 10)
     assert state["goto"]["reason"] == "CMD_TIMEOUT"
@@ -1015,7 +1030,7 @@ async def test_ws_goto_over_websocket(aiohttp_client, tmp_path):
     client = await aiohttp_client(fake.make_app(tmp_path, lift))
     ws = await client.ws_connect("/ws/module")
     await ws.send_str(json.dumps(hello_of("ss", "control", "auto", True, "画像認識で操作中")))
-    await ws.send_str(json.dumps(goto_msg(target=1200, ceiling=FAR)))
+    await ws.send_str(json.dumps(goto_msg(target=1100, ceiling=FAR)))
     state = await recv_state(ws, lambda s: s.get("goto") is not None)
     assert state["goto"]["by"] == "ss" and state["dir"] == "up"
     assert state["modules"][0]["busy_label"] == "画像認識で操作中"
@@ -1028,7 +1043,7 @@ async def test_ws_goto_over_ui_websocket(aiohttp_client, tmp_path):
     lift.height_mm = 800
     client = await aiohttp_client(fake.make_app(tmp_path, lift))
     ws = await client.ws_connect("/ws/ui")
-    await ws.send_str(json.dumps(goto_msg(target=1200)))
+    await ws.send_str(json.dumps(goto_msg(target=1100)))
     state = await recv_state(ws, lambda s: s.get("goto") is not None)
     assert state["dir"] == "up" and state["owner"] == "ui"
     await ws.close()
@@ -1095,11 +1110,11 @@ def test_settings_validation_camera_base_mm_is_optional_but_0_to_5000_int():
 
 
 async def test_settings_camera_base_mm_round_trip(aiohttp_client, tmp_path):
-    """既定 1800。変えたあと、欠けた PUT は今の値を保つ。範囲の外は 400 でほかの項目も保存しない。"""
+    """既定 2455（2026-12-07 に下端を 655 mm 上げて 1800 から）。変えたあと、欠けた PUT は今の値を保つ。範囲の外は 400 でほかの項目も保存しない。"""
     app = fake.make_app(tmp_path, FakeLift())
     client = await aiohttp_client(app)
     body = await (await client.get("/api/settings")).json()
-    assert body["settings"]["camera_base_mm"] == 1800
+    assert body["settings"]["camera_base_mm"] == 2455
     put = good_settings()
     put["camera_base_mm"] = 2400
     assert (await client.put("/api/settings", json=put)).status == 200

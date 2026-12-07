@@ -207,8 +207,8 @@ void test_up_with_top_unset_moves_at_any_height() {
   assert_decision(in, LiftDir::UP, 40, StopReason::NONE);
 }
 
-void test_default_top_threshold_is_1800() {
-  TEST_ASSERT_EQUAL_INT(1800, LIFT_TOP_MM);
+void test_default_top_threshold_is_1145() {
+  TEST_ASSERT_EQUAL_INT(1145, LIFT_TOP_MM);  // 2026-12-07 に下端を 655 mm 上げて 1800 から
   TEST_ASSERT_TRUE(LIFT_TOP_DETECT_ENABLED);
 }
 
@@ -267,7 +267,7 @@ void test_max_run_top_unset_uses_stroke_fallback() {
   const uint32_t limit = static_cast<uint32_t>(LIFT_STROKE_FALLBACK_MM) * 10u *
                          static_cast<uint32_t>(LIFT_MAX_RUN_PCT);
   TEST_ASSERT_EQUAL_UINT32(limit, lift_max_run_um(-1));
-  TEST_ASSERT_EQUAL_UINT32(2850000u, limit);
+  TEST_ASSERT_EQUAL_UINT32(1867500u, limit);  // 1245 mm × 150 %（2026-12-07 に 1900 から）
   in.run_travel_um = limit;
   assert_decision(in, LiftDir::UP, 40, StopReason::NONE);
   in.run_travel_um = limit + 1;
@@ -431,7 +431,7 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_up_just_below_top_threshold_moves);
   RUN_TEST(test_down_above_top_threshold_still_moves);
   RUN_TEST(test_up_with_top_unset_moves_at_any_height);
-  RUN_TEST(test_default_top_threshold_is_1800);
+  RUN_TEST(test_default_top_threshold_is_1145);
 
   RUN_TEST(test_down_with_bottom_pressed_stops_with_bottom);
   RUN_TEST(test_up_with_bottom_pressed_still_moves);

@@ -51,11 +51,11 @@ class Rig:
 
 
 async def _arrive(rig: Rig) -> Any:
-    """高さ 1200・目標 1230 で着かせる（制御側が着いたのを受け取るまで回す）"""
-    rig.lift.set_height_mm(1200)
-    rig.loop.lift_goto("g1", "target", 1230, 30)
+    """高さ 1000・目標 1030 で着かせる（制御側が着いたのを受け取るまで回す。上端 1145 より下）"""
+    rig.lift.set_height_mm(1000)
+    rig.loop.lift_goto("g1", "target", 1030, 30)
     for _ in range(12):
-        rig.loop.lift_goto("g1", "target", 1230, 30)
+        rig.loop.lift_goto("g1", "target", 1030, 30)
         await rig.step()
         if rig.loop.build_state(1)["lift_goto"]["status"] == "ARRIVED":
             return rig.loop.build_state(1)
@@ -101,7 +101,7 @@ async def test_finished_id_is_not_resent() -> None:
     state = rig.loop.build_state(1)  # 昇降部の着いた `state` を受けて終わらせる
     assert state["lift_goto"]["status"] == "ARRIVED", state["lift_goto"]
     count = len(rig.lift.goto_history)
-    rig.loop.lift_goto("g1", "target", 1230, 30)
+    rig.loop.lift_goto("g1", "target", 1030, 30)
     await rig.step()
     assert len(rig.lift.goto_history) == count, "終わった id を送っている"
     assert rig.loop.build_state(1)["lift_goto"]["status"] == "ARRIVED"

@@ -25,8 +25,8 @@
   （上部モジュールからの命令・単体の操作の両方）、`PUT` が通った次の周期から効く。
   欠けた `PUT` は今の値を保つ（500 に戻さない）。整数でない・範囲の外は `400` で何も保存しない。
   `state.provisional` に `CEILING_MARGIN_MM` は出さない（protocol §3）
-- **下端でのカメラの高さは設定 `camera_base_mm`（既定 1800・0〜5000 の整数）**。判定には使わない（表示だけ）。
-  `ceiling_margin_mm` と同じく欠けてよい: 欠けた `PUT` は今の値を保つ（1800 に戻さない）。
+- **下端でのカメラの高さは設定 `camera_base_mm`（既定 2455・0〜5000 の整数）**。判定には使わない（表示だけ）。
+  `ceiling_margin_mm` と同じく欠けてよい: 欠けた `PUT` は今の値を保つ（2455 に戻さない）。
   整数でない・範囲の外は `400` で何も保存しない（protocol §3。WP-LIFT-22）
 - 持ち主でない接続の古い `press` の `hold`・`goto` は無視する。止まったあとは
   より新しい `press` でなければ持ち主になれない
@@ -72,12 +72,12 @@ LIFT_CMD_TIMEOUT_MS = 600
 CEILING_MARGIN_MM_DEFAULT = 500  # 設定 ceiling_margin_mm の既定（spec Spec-ui §2.3。実測で見直す H-V8）
 CEILING_MARGIN_MM_MIN = 150
 CEILING_MARGIN_MM_MAX = 3000
-CAMERA_BASE_MM_DEFAULT = 1800  # 設定 camera_base_mm の既定（spec Spec-ui §2。WP-LIFT-22）
+CAMERA_BASE_MM_DEFAULT = 2455  # 設定 camera_base_mm の既定（spec Spec-ui §2。WP-LIFT-22）
 CAMERA_BASE_MM_MIN = 0
 CAMERA_BASE_MM_MAX = 5000
 CEILING_STALE_MS = 600  # 仮
 LIFT_MAX_RUN_PCT = 150  # 仮（連続駆動の上限 = 全行程の何 % か。spec #4b）
-LIFT_TOP_MM = 1800  # 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
+LIFT_TOP_MM = 1145  # 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
 LIFT_DUTY_ABS_MAX_PCT = 100
 LIFT_SPEED_ABS_MAX_MM_S = 255  # 設定の検証の上限・命令の丸め（spec Spec-ui §2）
 LIFT_STALL_MS = 500  # 仮（spec #4d。動き出しの遅れより長く）
@@ -100,7 +100,7 @@ DEFAULT_SETTINGS = {
     "ceiling_standalone": True,
     # 天井の閾値 [mm]（spec Spec-ui §2.3。既定 500・150〜3000 の整数）
     "ceiling_margin_mm": CEILING_MARGIN_MM_DEFAULT,
-    # 下端でのカメラの高さ [mm]（spec Spec-ui §2。判定には使わない・表示だけ。既定 1800・0〜5000 の整数）
+    # 下端でのカメラの高さ [mm]（spec Spec-ui §2。判定には使わない・表示だけ。既定 2455・0〜5000 の整数）
     "camera_base_mm": CAMERA_BASE_MM_DEFAULT,
 }
 
@@ -851,7 +851,7 @@ def make_app(web_dir: pathlib.Path, lift: FakeLift) -> web.Application:
                          # 欠けた PUT は今の値を保つ（500 に戻さない）
                          "ceiling_margin_mm": body.get(
                              "ceiling_margin_mm", lift.settings["ceiling_margin_mm"]),
-                         # 欠けた PUT は今の値を保つ（1800 に戻さない）
+                         # 欠けた PUT は今の値を保つ（2455 に戻さない）
                          "camera_base_mm": body.get(
                              "camera_base_mm", lift.settings["camera_base_mm"])}
         lift.using_defaults = False

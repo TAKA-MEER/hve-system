@@ -233,7 +233,7 @@ test('10 目標の高さへで着いて、送るのをやめる', async (browser
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.fill('#gotoTarget', '2630');
+    await tap.page.fill('#gotoTarget', '3285');  // 既定の下端 2455 ＋ 830
     await tap.page.click('#gotoGo');
     // 着くまで動く（800 → 830。fake の速さは初期値 100 mm/s）
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.owner === 'ui', 2000, '移動する');
@@ -274,7 +274,7 @@ test('11 下端へで下端に着いて、下降の送り続けをやめる', as
       () => document.getElementById('band').textContent.includes('着きました'), null, {timeout: 3000});
     // 別の押し始めで press が違うこと（下端スイッチを離してから）
     await postFake({bottom: false, height_mm: 300});
-    await tap.page.fill('#gotoTarget', '1900');
+    await tap.page.fill('#gotoTarget', '2555');  // 既定の下端 2455 ＋ 100
     await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING', 2000, '目標へ動く');
     const gotos = (await tap.sent()).filter((m) => m && m.t === 'goto');
@@ -295,7 +295,7 @@ test('12 途中で「停止」を押すと release で止まる', async (browser
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.fill('#gotoTarget', '3200');
+    await tap.page.fill('#gotoTarget', '3455');  // 2455 ＋ 1000（800 より上・上端 1145 より下）
     await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.dir === 'up', 2000, '移動する');
     await tap.page.click('#gotoStop');
@@ -342,7 +342,7 @@ test('14 目標が下なら下降の速さで送る', async (browser) => {
       set('sUp', 40);
       set('sDown', 100);
     });
-    await tap.page.fill('#gotoTarget', '2400');
+    await tap.page.fill('#gotoTarget', '3055');
     await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.dir === 'down', 2000, '下降で動く');
     const gotos = (await tap.sent()).filter((m) => m && m.t === 'goto');
@@ -697,12 +697,12 @@ test('21 camera_base_mm が 0 のとき目標 500 を送ると target_mm 500 が
     await tap.page.fill('#gotoTarget', '500');
     await tap.page.click('#gotoGo');
     const moved = await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.owner === 'ui', 3000, '目標へ動く');
-    assert.equal(moved.goto.target_mm, 500, 'camera_base_mm が 0 のとき 500 がそのまま届く（1800 に化けない）');
+    assert.equal(moved.goto.target_mm, 500, 'camera_base_mm が 0 のとき 500 がそのまま届く（既定 2455 に化けない）');
   } finally {
     watcher.close();
     const back = await (await fetch(`${BASE}/api/settings`)).json();
     await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...back.settings, camera_base_mm: 1800})});
+      body: JSON.stringify({...back.settings, camera_base_mm: 2455})});
     await tap.cleanup();
   }
 });
@@ -820,11 +820,11 @@ test('18 床からの高さを表示し、止まっているのに「停止す�
   await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
   const {page, errors, cleanup} = await openScreen(browser);
   try {
-    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3000'), null, {timeout: 3000});
-    await page.fill('#gotoTarget', '2400');
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3655'), null, {timeout: 3000});
+    await page.fill('#gotoTarget', '3055');
     await page.waitForFunction(() => document.getElementById('gotoStop').classList.contains('dis'), null, {timeout: 3000});
     await page.waitForFunction(() => document.getElementById('gotoGo').classList.contains('can'), null, {timeout: 3000});
-    await page.fill('#gotoTarget', '3000');
+    await page.fill('#gotoTarget', '3655');
     await page.waitForFunction(() => document.getElementById('gotoGo').classList.contains('dis'), null, {timeout: 3000});
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
@@ -837,7 +837,7 @@ test('19 平常は下段が空で、腕が出ていると下段に出る', async
   await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
   const {page, errors, cleanup} = await openScreen(browser);
   try {
-    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3000'), null, {timeout: 3000});
+    await page.waitForFunction(() => document.getElementById('height').textContent.includes('3655'), null, {timeout: 3000});
     assert.equal(await page.evaluate(() => document.getElementById('faultBox').textContent.includes('昇降部と切断')), false,
       '平常で下段に異常が出ている');
     assert.equal(await page.evaluate(() => document.getElementById('statePill').textContent), '');
@@ -873,7 +873,7 @@ test('20 下端でのカメラの高さを保存すると PUT に camera_base_mm
   } finally {
     const now = await (await fetch(`${BASE}/api/settings`)).json();
     await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...now.settings, camera_base_mm: 1800})});
+      body: JSON.stringify({...now.settings, camera_base_mm: 2455})});
     await cleanup();
   }
 });

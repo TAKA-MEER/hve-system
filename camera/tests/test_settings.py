@@ -438,3 +438,10 @@ def test_save_expands_a_tilde_in_the_settings_path(tmp_path, monkeypatch):
     params["settings_path"] = "~/hve_data/settings.json"
     save_settings(OWN_DEFAULTS, params=params, axes=("pitch", "yaw"))
     assert (tmp_path / "hve_data" / "settings.json").is_file()
+
+
+def test_camera_base_mm_default_is_the_raised_bottom():
+    """2026-12-07 に下端を 655 mm 上げたので、下端でのカメラの高さの既定は 2455（1800 から）。"""
+    from hve_camera.settings import CAMERA_BASE_MM_DEFAULT
+
+    assert CAMERA_BASE_MM_DEFAULT == 2455

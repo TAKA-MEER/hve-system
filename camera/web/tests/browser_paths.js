@@ -925,13 +925,13 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
 
 /* --- 19. 目標の高さへで着いて送るのをやめる ---------------------------------- */
 test('19 「目標の高さへ」で昇降部が目標に着いて送るのをやめる（床からの値で送る）', async (browser) => {
-  await allowUp(1200); // 床からは 3000
+  await allowUp(1000); // 床からは 3455（既定の下端 2455）
   const stopCeiling = keepCeiling();
   const {page, cleanup} = await openScreen(browser);
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '3030'); // 床から 3030 = 下端から 1230
+    await page.fill('#gotoTarget', '3485'); // 床から 3485 = 下端から 1030
     await page.click('#gotoGo');
     const arrived = await watcher.waitFor(
       (s) => s.lift_goto && s.lift_goto.status === 'ARRIVED', 15000, '目標に着く');
@@ -970,13 +970,13 @@ test('20 「下端へ」で下端に着いてやめる', async (browser) => {
 
 /* --- 21. 途中で別の画面が hold して取って代わる -------------------------------- */
 test('21 途中で別の画面が hold すると前の lift_goto は PREEMPTED になる', async (browser) => {
-  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 1200, bottom: false});
+  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 800, bottom: false});
   const stopCeiling = keepCeiling();
   const {page, cleanup} = await openScreen(browser);
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '3400'); // 床から 3400 = 下端から 1600（上昇）
+    await page.fill('#gotoTarget', '3455'); // 床から 3455 = 下端から 1000（上昇。上端 1145 より下）
     await page.click('#gotoGo');
     await watcher.waitFor((s) => s.lift_goto && s.lift_goto.status === 'MOVING', 5000, 'goto 開始');
     // 別の画面が上昇の hold を押す
@@ -1129,14 +1129,14 @@ test('25 床からの高さで送り、下端でも「目標の高さへ」が�
   const watcher = observe();
   await watcher.opened;
   try {
-    // 高さの表示は床から 1800
-    assert.ok((await page.locator('#height').innerText()).includes('1800'), '床からの高さが出ていない');
+    // 高さの表示は床から 2455（既定の下端でのカメラの高さ。2026-12-07 に 1800 から）
+    assert.ok((await page.locator('#height').innerText()).includes('2455'), '床からの高さが出ていない');
     // 止まっている間は「停止する」が押せない
     assert.equal(
       await page.evaluate(() => document.getElementById('gotoStop').classList.contains('dis')),
       true, '止まっているのに停止が押せる');
-    // 下端にいても、入力欄の値（床から 2400）で「目標の高さへ」が押せる
-    await page.fill('#gotoTarget', '2400');
+    // 下端にいても、入力欄の値（床から 3055）で「目標の高さへ」が押せる
+    await page.fill('#gotoTarget', '3055');
     const ready = await page.evaluate(() => ({
       can: document.getElementById('gotoGo').classList.contains('can'),
       dis: document.getElementById('gotoGo').classList.contains('dis'),
@@ -1144,12 +1144,12 @@ test('25 床からの高さで送り、下端でも「目標の高さへ」が�
     assert.equal(ready.dis, false, '下端で目標の高さへが押せない');
     assert.equal(ready.can, true, '押せる側が塗られていない（.can）');
     // 同じ高さは押せない
-    await page.fill('#gotoTarget', '1800');
+    await page.fill('#gotoTarget', '2455');
     const same = await page.evaluate(() => document.getElementById('gotoGo').classList.contains('dis')
       && document.getElementById('gotoGo').dataset.why);
     assert.ok(typeof same === 'string' && same.length > 0, '同じ高さなのに目標へが押せる');
-    // 床からの値で target_mm を送る（4900？ 2400-1800=600）
-    await page.fill('#gotoTarget', '2400');
+    // 床からの値で target_mm を送る（3055-2455=600）
+    await page.fill('#gotoTarget', '3055');
     const sent = await page.evaluate(() => {
       window.__sent = [];
       const send = WebSocket.prototype.send;
@@ -1159,7 +1159,7 @@ test('25 床からの高さで送り、下端でも「目標の高さへ」が�
     });
     const gotoMsg = sent.filter((t) => t.includes('"lift_goto"')).map((t) => JSON.parse(t));
     assert.ok(gotoMsg.length >= 1, `lift_goto を送っていない（${JSON.stringify(sent)}）`);
-    assert.equal(gotoMsg[0].target_mm, 600, `床からの 2400 をそのまま target_mm で送っている（${gotoMsg[0].target_mm}）`);
+    assert.equal(gotoMsg[0].target_mm, 600, `床からの 3055 をそのまま target_mm で送っている（${gotoMsg[0].target_mm}）`);
     // 動き出すと「停止する」が押せるようになる
     await page.waitForFunction(() => document.getElementById('gotoStop').classList.contains('can'), null, {timeout: 3000});
     // 昇降の判定が止まるまで待つ（着いたか下端へ）
@@ -1257,13 +1257,13 @@ test('28 base が 0 のとき床から 500 の目標で target_mm 500 を送る�
     await page.click('#gotoGo');
     const sent = await watcher.waitFor(
       (s) => s.lift_goto && s.lift_goto.mode === 'target' && s.lift_goto.target_mm === 500, 5000, '目標へ送る');
-    // base 0 を 1800 に化けさせると target_mm は -1300 になる
+    // base 0 を既定 2455 に化けさせると target_mm は -1955 になる
     assert.equal(sent.lift_goto.target_mm, 500, 'base 0 で target_mm は入力そのもの');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     watcher.close();
     stopCeiling();
-    await putBase(1800).catch(() => {});
+    await putBase(2455).catch(() => {});
     await cleanup();
   }
 });

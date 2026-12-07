@@ -777,15 +777,15 @@ test('PUT の本文は camera_base_mm を、昇降部が対応しているとき
 });
 
 /* --- 追加: camera_base_mm = 0（範囲の内側の正しい値）を既定に化けない --- */
-test('baseMm は 0 を 1800 に化けさせない（有限でないときだけ既定）', () => {
+test('baseMm は 0 を既定に化けさせない（有限でないときだけ既定 2455。2026-12-07 に 1800 から）', () => {
   assert.equal(app.baseMm({camera_base_mm: 0}), 0);
   assert.equal(app.baseMm({camera_base_mm: 5000}), 5000);
   assert.equal(app.baseMm({camera_base_mm: 1800}), 1800);
-  assert.equal(app.baseMm({}), 1800);
-  assert.equal(app.baseMm(null), 1800);
-  assert.equal(app.baseMm({camera_base_mm: 'x'}), 1800);
-  assert.equal(app.baseMm({camera_base_mm: NaN}), 1800);
-  assert.equal(app.baseMm({camera_base_mm: Infinity}), 1800);
+  assert.equal(app.baseMm({}), 2455);
+  assert.equal(app.baseMm(null), 2455);
+  assert.equal(app.baseMm({camera_base_mm: 'x'}), 2455);
+  assert.equal(app.baseMm({camera_base_mm: NaN}), 2455);
+  assert.equal(app.baseMm({camera_base_mm: Infinity}), 2455);
 });
 
 test('base が 0 のとき床からの目標はそのまま target_mm で送る', () => {
@@ -813,4 +813,10 @@ test('faultBoxHtml は黄の ab・ab blink の頭に注意の svg を付ける�
   assert.ok(!parts[3].includes('<svg') && parts[3].length > 0, 'past（直近）には付けない');
   assert.equal(app.faultBoxHtml([]), '');
   assert.equal(app.faultBoxHtml(null), '');
+});
+
+test('下端を 655 mm 上げた値（2026-12-07）: 既定の下端でのカメラの高さ 2455・ゲージの満量は上端 1145', () => {
+  assert.equal(settings.CAMERA_BASE_DEFAULT, 2455);
+  assert.equal(app.baseMm(null), 2455);
+  assert.equal(app.lift_gauge_full_mm, 1145);
 });

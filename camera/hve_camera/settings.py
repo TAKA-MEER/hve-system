@@ -83,7 +83,7 @@ CEILING_MARGIN_MM_MAX = 3000
 #: 下端でのカメラの高さ [mm] の項目名・既定値・範囲（[-ui-th.md](../../docs/plan/detailed/DetailedDesign-ui-th.md) §4。
 #: 判定には使わない（表示だけ）。昇降部の設定。整数のみ。
 CAMERA_BASE_MM_KEY = "camera_base_mm"
-CAMERA_BASE_MM_DEFAULT = 1800
+CAMERA_BASE_MM_DEFAULT = 2455
 CAMERA_BASE_MM_MIN = 0
 CAMERA_BASE_MM_MAX = 5000
 
