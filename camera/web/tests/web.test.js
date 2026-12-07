@@ -814,3 +814,9 @@ test('faultBoxHtml は黄の ab・ab blink の頭に注意の svg を付ける�
   assert.equal(app.faultBoxHtml([]), '');
   assert.equal(app.faultBoxHtml(null), '');
 });
+
+test('下端を 655 mm 上げた値（2026-12-07）: 既定の下端でのカメラの高さ 2455・ゲージの満量は上端 1145', () => {
+  assert.equal(settings.CAMERA_BASE_DEFAULT, 2455);
+  assert.equal(app.baseMm(null), 2455);
+  assert.equal(app.lift_gauge_full_mm, 1145);
+});

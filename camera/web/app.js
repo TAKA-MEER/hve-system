@@ -1512,6 +1512,6 @@ if (typeof module === 'object' && module !== null) {
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
     ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
-    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished,
+    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm,
   };
 }
