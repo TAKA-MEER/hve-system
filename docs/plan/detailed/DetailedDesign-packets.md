@@ -127,6 +127,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 20（2026-12-05。画面を th-system に合わせる・スティック・視点リセット・床からの高さ。spec [Spec-ui.md](../spec/Spec-ui.md) §0.1・§1.4・§1.7・§1.8・§2・[-ui-th.md](DetailedDesign-ui-th.md)）**: `WP-LIFT-22` と `WP-CAM-21` は取り決めが書いてあるので並べてよい。`WP-UI-09` は `WP-CAM-21` のあと、`WP-LIFTUI-09` は `WP-LIFT-22` のあと（どちらも画面の配置と見た目〈`index.html`・`style.css`〉は**実装管理担当が先に作り**、エージェントは動き〈`app.js` ほか〉と試験をつなぐ。2026-12-05 ユーザー指示）。**互換**: 古い画面は `look`・`view_reset` を送らないので今までどおり動く。古い昇降部は `camera_base_mm` を返さない（画面は 1800 で出す）。
 
+**段階 21（2026-12-07。昇降部のファームをネットワーク経由で更新する。spec [Spec-safety.md](../spec/Spec-safety.md) §5・[-ota.md](DetailedDesign-ota.md)）**: `WP-LIFT-23` だけ。**互換**: 上部モジュールとの取り決めは変えない（`update` は `/ws/ui` だけ）。次に USB で書き込んだ版から無線で更新できる。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -958,3 +960,16 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 - 作るもの（エージェント）: `firmware/lift/web/app.js`（つなぎ直し・ヘッダ・トグル・床からの高さ・設定の画面・測定機構の確認の窓）・試験の作り替え（§6）・**`docs/使い方.md`**。偽の昇降部で画面が動くこと
 - 受け入れ: `node --test firmware/lift/web/tests/web.test.js`・`check_noscroll_lift.js`・`browser_paths.js`・`pio run -d firmware/lift -e esp32dev`（埋め込みの大きさ）が通る。変異: 床からの高さで送る・トグルの「停止する」が止まっているのに押せる・確認の窓がヘッダを覆う・下段に異常を出さない → 赤
 
+### `WP-LIFT-23` 昇降部のファームをネットワーク経由で更新する
+
+- 読む節: [-ota.md](DetailedDesign-ota.md) 全部、spec [Spec-safety.md](../spec/Spec-safety.md) §5
+- 作るもの: `LiftController` に `update_allowed(now)`・`begin_update()`・`end_update()`（`test/` に試験）・`main.cpp` に ArduinoOTA（`handle()` は `update_allowed` のときだけ。`onStart`／`onError` の処理。-ota.md §3・§4）・`config.h` に `LIFT_OTA_PORT`・`platformio.ini` に `env:esp32dev_ota`・昇降部の画面（`app.js`）に `update` の表示・`lift_core_version` を上げる・-names.md に名前・**`docs/使い方.md`** に無線での書き込み（L-10）
+- 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`-e esp32dev_ota`・`-e esp32dev_manual`・`node --test firmware/lift/web/tests/web.test.js` が通る。次の変異がそれぞれ赤:
+  1. `update_allowed` が持ち主の有無を見ない（hold 中・物理ボタンの押下中に真）
+  2. `update_allowed` が `goto` の実行中を見ない
+  3. `update_allowed` がモータへの出力を見ない
+  4. `begin_update` のあとの `on_hold`・`on_goto`・`on_arm_confirm` を受け付ける
+  5. `begin_update` のあとの `step` がモータへ出す
+  6. `end_update` のあと、前の持ち主の hold が残っていて動き出す
+  7. 画面が `update` の `start` でボタンを無効にしない
+- `main.cpp` の配線（`handle()` を条件の外で呼ぶ・`onStart` で `step` を呼ばない・`onError` で積んだイベントを捨てない）は native では縛れないので、実装管理担当が差分を目で見て、実機で確かめる
