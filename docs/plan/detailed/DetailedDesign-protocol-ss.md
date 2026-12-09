@@ -30,6 +30,7 @@ ss の使い方: `yaw_zeroed` が `false`、または `boot_id` が変わった�
 
 昇降部の `hello`（[-protocol-modules.md](DetailedDesign-protocol-modules.md) §1.1）と同じ読み方（`name` の形・`role` の既定・`operator` の既定・`busy_label` の長さ・2 度目以降は無視・同じ名前の繋ぎ直しは古い方を閉じる）。`ceiling_sensor` は無い。
 上限は仮 4 本。超えた新しい接続はその場で閉じる。
+**dg-system も `{"t":"hello","name":"dg","role":"observe","operator":"auto",…}` で 1 本つなぎ、`state` を読むだけにする**（2026-12-09 ユーザー決定。`aim`・`release` は送らない。送っても `observe` なので捨てる）。映像 `:8080/stream` も 1 本受ける。JPEG は 1 回作って全接続に配るので、増えるのは無線の量だけ。**省電力で取り込みを止めている間は、`/stream` は繋いだまま 1 枚も送らない**。
 
 ### 1.2 見つけ方
 
