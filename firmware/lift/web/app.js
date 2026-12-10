@@ -96,6 +96,20 @@ function reasonText(reason) {
   if (known) return {cls: known[0], text: known[1]};
   return {cls: 'warn', text: `止まりました（理由が分かりません: ${reason}）`};
 }
+const WARN_REASON_TEXT = {
+  no_reply: '機体のスピーカーから返事がありません',
+  muted: '機体の画面で音が切られています',
+  preempted: 'ほかの音を鳴らしています',
+  no_audio: '機体で音を出せません',
+  not_playing: '鳴っていません',
+};
+// 警告の音（WP-LIFT-25。-warn.md §6 改定）。audible: no のときだけ文を出す
+function warnText(warn) {
+  if (!warn || typeof warn !== 'object') return null;
+  if (warn.audible !== 'no') return null;
+  const why = WARN_REASON_TEXT[warn.reason] || '鳴っていません';
+  return `警告の音が鳴りません（${why}）。昇降機はそのまま動きます`;
+}
 function ceilingText(ceiling, owner) {
   if (ceiling === null || ceiling === undefined) return {cls: '', text: '天井 —'};
   const value = ceiling || {};
@@ -704,7 +718,14 @@ function render() {
   const homeWarn = armHomeWarnText(state.arm, state.height_ok);
   const armNote = homeWarn || armNoticeText(state.arm);
   const buttonNote = buttonNoteText(state.owner);
-  const bandText = goto_mode
+  const warn = warnText(state.warn);
+  const bandText = warn
+    ? (goto_mode || goto_band || buttonNote || armNote || (reason ? reason.text : '')
+        ? `${warn} ${goto_mode
+            ? (goto_mode === 'target' ? `目標の高さへ移動中（${base + goto_target} mm）` : '下端へ移動中')
+            : goto_band || buttonNote || armNote || (reason ? reason.text : '')}`
+        : warn)
+    : goto_mode
     ? (goto_mode === 'target' ? `目標の高さへ移動中（${base + goto_target} mm）` : '下端へ移動中')
     : goto_band || buttonNote || armNote || (reason ? reason.text : '');
   const band = $('band');
@@ -977,7 +998,7 @@ if (typeof module === 'object' && module !== null) {
   module.exports = {
     holdMessage, releaseMessage, gotoMessage, gotoSpeed, gotoFinished, bottomFinished,
     isNewPress, sliderSpec, ui_goto_grace_ms, recent_fault_ms,
-    formatSpeed, reasonText, ceilingText, ceilingUseText, heightText, floorHeightText, targetFromFloor,
+    formatSpeed, reasonText, warnText, ceilingText, ceilingUseText, heightText, floorHeightText, targetFromFloor,
     toggleState, liftSpeedText, pillFor, faultEntries, recentFaultText,
     ownerText, buttonNoteText, moveText, stateStale,
     ownerBusyLabel, modulesText, armNoticeText, armHomeWarnText, armConfirmView, armConfirmMessage, armStatusText,
