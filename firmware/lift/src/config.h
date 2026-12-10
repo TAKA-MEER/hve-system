@@ -66,3 +66,15 @@ constexpr uint16_t LIFT_OTA_PORT = 3232;  // ArduinoOTA の既定（-ota.md §1�
 
 // WiFi の状態を見る周期。**仮**（無線が落ちていたら張り直すだけなので短くなくてよい）
 constexpr uint32_t LIFT_WIFI_POLL_MS = 5000;
+
+// --- 警告の音（WP-LIFT-25。DetailedDesign-warn.md §1・§5・§7）---
+// 送り先は AP 名と同じく直書きせず、secrets.h の同じ名前の define があればそちらを使う
+// （main.cpp は config.h より前に secrets.h を読む）。既定は th のラズパイの受け口。
+#ifndef LIFT_WARN_HOST
+#define LIFT_WARN_HOST "192.168.5.1"
+#endif
+#ifndef LIFT_WARN_PORT
+#define LIFT_WARN_PORT 8767
+#endif
+constexpr uint32_t LIFT_WARN_SEND_MS = 100;  // on:true を送る周期（th の求めは 5 Hz 以上）
+constexpr int LIFT_WARN_OFF_REPEAT = 3;      // 止めるとき on:false を送る回数
