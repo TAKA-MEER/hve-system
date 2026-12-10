@@ -2891,6 +2891,150 @@ void test_goto_stops_at_bottom_switch_on_the_way_down() {
   assert_goto(GotoStatus::NOT_ARRIVED, StopReason::BOTTOM, state);
   TEST_ASSERT_FALSE(rig.hal.motor_moving());
 }
+// --- 警告の音（WP-LIFT-25。-warn.md。待機は無い）---
+
+void test_warn_moves_on_the_first_cycle_and_sounds_while_moving() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  HoldMsg hold;
+  hold.press = 1;
+  hold.dir = LiftDir::UP;
+  hold.speed = 40;
+  hold.has_ceiling = false;
+  ctrl.on_hold(ui(1), hold, 0);
+  const LiftState state = ctrl.step(0);  // 最初の周期から回る（待機は無い。変異 5）
+  TEST_ASSERT_TRUE(hal.motor_moving());
+  TEST_ASSERT_TRUE(ctrl.warn_sound_on());
+  TEST_ASSERT_TRUE(state.warn.on);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(WarnAudible::WAIT), static_cast<int>(state.warn.audible));
+  TEST_ASSERT_EQUAL_STRING("", state.warn.reason);
+  // 返事が無くても動き続ける（変異 1・2）
+  hal.set_encoder_count(120);
+  const LiftState state2 = ctrl.step(100);
+  TEST_ASSERT_TRUE(hal.motor_moving());
+  TEST_ASSERT_TRUE(state2.warn.on);
+}
+
+void test_warn_turns_off_when_release_stops_it() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  ctrl.step(0);
+  TEST_ASSERT_TRUE(ctrl.warn_sound_on());
+  ctrl.on_release(ui(1), 1);
+  const LiftState state = ctrl.step(100);
+  TEST_ASSERT_FALSE(hal.motor_moving());
+  TEST_ASSERT_FALSE(ctrl.warn_sound_on());  // 止まった周期で偽（変異 3・4）
+  TEST_ASSERT_FALSE(state.warn.on);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(WarnAudible::NONE), static_cast<int>(state.warn.audible));
+}
+
+void test_warn_turns_off_when_hold_times_out() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  ctrl.step(0);
+  hal.set_encoder_count(120);
+  const LiftState state = ctrl.step(601);  // 途絶で止まる
+  assert_reason(StopReason::CMD_TIMEOUT, state);
+  TEST_ASSERT_FALSE(hal.motor_moving());
+  TEST_ASSERT_FALSE(ctrl.warn_sound_on());
+  TEST_ASSERT_FALSE(state.warn.on);
+}
+
+void test_warn_turns_off_at_bottom_and_top_without_waiting() {
+  {  // 下端: 下降を止める判定がその周期で効く
+    FakeHal hal;
+    LiftController ctrl(&hal, LIFT_TOP_MM);
+    hal.set_height(500, true, 0);
+    hal.set_bottom(true);
+    ctrl.on_hold(ui(1), down_hold(1, 40), 0);
+    const LiftState state = ctrl.step(0);
+    assert_reason(StopReason::BOTTOM, state);
+    TEST_ASSERT_FALSE(hal.motor_moving());
+    TEST_ASSERT_FALSE(ctrl.warn_sound_on());
+  }
+  {  // 上端: ちょうど閾値で止める
+    FakeHal hal;
+    LiftController ctrl(&hal, LIFT_TOP_MM);
+    hal.set_height(LIFT_TOP_MM, true, 0);
+    ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+    const LiftState state = ctrl.step(0);
+    assert_reason(StopReason::TOP, state);
+    TEST_ASSERT_FALSE(hal.motor_moving());
+    TEST_ASSERT_FALSE(ctrl.warn_sound_on());
+  }
+}
+
+void test_warn_turns_off_when_ceiling_stops_it() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  TEST_ASSERT_TRUE(ctrl.on_hello(module(2), hello_with_sensor(true)));
+  HoldMsg hold = up_hold(1, 40, 0);
+  hold.ceiling.status = CeilingStatus::TOO_NEAR;
+  hold.ceiling.mm = 0;
+  ctrl.on_hold(module(2), hold, 0);
+  const LiftState state = ctrl.step(0);
+  assert_reason(StopReason::CEILING_NEAR, state);
+  TEST_ASSERT_FALSE(hal.motor_moving());
+  TEST_ASSERT_FALSE(ctrl.warn_sound_on());
+}
+
+void test_warn_turns_off_on_begin_update() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  ctrl.step(0);
+  TEST_ASSERT_TRUE(ctrl.warn_sound_on());
+  ctrl.begin_update();
+  const LiftState state = ctrl.step(100);
+  TEST_ASSERT_FALSE(hal.motor_moving());
+  TEST_ASSERT_FALSE(ctrl.warn_sound_on());  // 更新中は鳴らしたままにしない（変異 8）
+  TEST_ASSERT_FALSE(state.warn.on);
+}
+
+void test_warn_reply_playing_true_shows_ok_and_keeps_moving() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  ctrl.step(0);
+  WarnReply reply;
+  reply.playing = true;
+  ctrl.on_warn_reply(reply, 50);
+  hal.set_encoder_count(60);
+  const LiftState state = ctrl.step(100);
+  TEST_ASSERT_TRUE(hal.motor_moving());
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(WarnAudible::OK), static_cast<int>(state.warn.audible));
+  TEST_ASSERT_EQUAL_STRING("", state.warn.reason);
+}
+
+void test_warn_goto_moves_immediately_and_sounds() {
+  GotoRig rig(400);
+  const LiftState state = rig.fk_goto(1, 800);  // 最初の周期から回る
+  TEST_ASSERT_TRUE(rig.hal.motor_moving());
+  TEST_ASSERT_TRUE(rig.ctrl.warn_sound_on());
+  TEST_ASSERT_TRUE(state.warn.on);
+}
+
+void test_warn_direction_change_keeps_sounding() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  ctrl.step(0);
+  TEST_ASSERT_TRUE(ctrl.warn_sound_on());
+  ctrl.on_hold(ui(1), down_hold(2, 40), 100);  // 新しい押し始めで下降へ
+  const LiftState state = ctrl.step(100);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(LiftDir::DOWN), static_cast<int>(hal.motor_dir()));
+  TEST_ASSERT_TRUE(hal.motor_moving());
+  TEST_ASSERT_TRUE(state.warn.on);
+}
 
 
 int main(int /*argc*/, char** /*argv*/) {
@@ -3056,6 +3200,15 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_goto_from_observer_is_dropped);
   RUN_TEST(test_goto_stops_when_encoder_does_not_move);
   RUN_TEST(test_goto_stops_at_bottom_switch_on_the_way_down);
+  RUN_TEST(test_warn_moves_on_the_first_cycle_and_sounds_while_moving);
+  RUN_TEST(test_warn_turns_off_when_release_stops_it);
+  RUN_TEST(test_warn_turns_off_when_hold_times_out);
+  RUN_TEST(test_warn_turns_off_at_bottom_and_top_without_waiting);
+  RUN_TEST(test_warn_turns_off_when_ceiling_stops_it);
+  RUN_TEST(test_warn_turns_off_on_begin_update);
+  RUN_TEST(test_warn_reply_playing_true_shows_ok_and_keeps_moving);
+  RUN_TEST(test_warn_goto_moves_immediately_and_sounds);
+  RUN_TEST(test_warn_direction_change_keeps_sounding);
 
   return UNITY_END();
 }

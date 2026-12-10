@@ -36,6 +36,7 @@ LiftController::LiftController(LiftHal* hal, int top_mm)
     : hal_(hal),
       top_mm_(top_mm),
       arbiter_(),
+      warn_(),
       owner_cmd_(),
       has_owner_cmd_(false),
       idle_reason_(StopReason::CMD_TIMEOUT),
@@ -572,6 +573,7 @@ void LiftController::end_update() {
 LiftState LiftController::step(uint32_t now_ms) {
   if (updating_) {
     // 更新の途中はモータへ停止を出す（-ota.md §3）
+    warn_.update(false, now_ms);  // 鳴らすのをやめる（-warn.md §3）
     hal_->motor_set(LiftDir::STOP, 0);
     last_duty_ = 0;
     turning_ = false;
@@ -579,6 +581,7 @@ LiftState LiftController::step(uint32_t now_ms) {
     state_.dir = LiftDir::STOP;
     state_.duty = 0;
     state_.has_owner = false;
+    state_.warn = warn_.info(now_ms);
     return state_;
   }
   // 測定機構の #4e（protocol-arm §5・§7・§8）。止め始めるたびに確認の番号を 1 増やし、
@@ -795,9 +798,13 @@ LiftState LiftController::step(uint32_t now_ms) {
         decided.reason == StopReason::NONE ? GotoStatus::MOVING : GotoStatus::NOT_ARRIVED;
     state_.goto_info.reason = decided.reason;
   }
-  const bool moving =
+  const bool want =
       has_owner && decided.reason == StopReason::NONE &&
       (decided.dir == LiftDir::UP || decided.dir == LiftDir::DOWN) && decided.dir == cmd_dir;
+  // 警告の音（-warn.md §3）。want が偽の周期でも update(false) を呼んで OFF に戻す。
+  // 出力は今までどおり want で決める（LiftWarn は遅らせない・止めない。返事の有無にも効かせない）
+  warn_.update(want, now_ms);
+  const bool moving = want;
   int duty_permille = 0;  // モータへ出すデューティ [‰]。SpeedLoop の出力のまま ‰ で通す（§4.1.2）
   if (moving) {
     // 止まった・向きが替わった・持ち主が替わったら積分を 0 に戻す（§4.1.2）
@@ -934,6 +941,7 @@ LiftState LiftController::step(uint32_t now_ms) {
     }
   }
   state_.homed = hal_->homed();
+  state_.warn = warn_.info(now_ms);  // state.warn（-warn.md §4）
   // 繋がっている上部モジュール（/ws/module で hello を受けたもの。observe を含む）
   state_.module_count = 0;
   for (int i = 0; i < kMaxConns && state_.module_count < LIFT_MODULE_LIST_MAX; ++i) {
@@ -958,3 +966,9 @@ LiftState LiftController::step(uint32_t now_ms) {
 }
 
 const LiftState& LiftController::state() const { return state_; }
+
+void LiftController::on_warn_reply(const WarnReply& reply, uint32_t now_ms) {
+  warn_.on_reply(reply, now_ms);
+}
+
+bool LiftController::warn_sound_on() const { return warn_.sound_on(); }

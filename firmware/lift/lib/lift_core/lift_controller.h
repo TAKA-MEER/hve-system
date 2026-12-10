@@ -9,6 +9,7 @@
 #include "lift_arbiter.h"
 #include "lift_decide.h"
 #include "lift_settings.h"
+#include "lift_warn.h"  // LiftWarn（警告の音。WP-LIFT-25）
 #include "speed_loop.h"
 
 class LiftController {
@@ -106,6 +107,14 @@ class LiftController {
   // 直近の step() が出した状態（state メッセージの中身）
   const LiftState& state() const;
 
+  // --- 警告の音（WP-LIFT-25。-warn.md §2・§3）---
+
+  // th のラズパイからの返事を受けて覚える（画面の audible 判定用。門には効かせない）
+  void on_warn_reply(const WarnReply& reply, uint32_t now_ms);
+
+  // いま鳴らすよう頼んでいるか（main.cpp が UDP で on:true を送るかを決める）
+  bool warn_sound_on() const;
+
  private:
   // 持ち主の命令の中身（LiftArbiter が「誰のものか」だけを持ち、ここが中身を持つ）
   struct OwnerCmd {
@@ -175,6 +184,7 @@ class LiftController {
   LiftHal* hal_;
   int top_mm_;
   mutable LiftArbiter arbiter_;  // update_allowed(now) が timeout を確かめるため
+  LiftWarn warn_;                 // 警告の音の門（WP-LIFT-25）
   // --- 測定機構 ---
   int arm_conn_id_ = -1;                 // いまの role: arm の接続（無ければ -1）。1 本だけ
   bool arm_attached_ = false;            // 一度でも arm を受けた（確認で答えると戻る）

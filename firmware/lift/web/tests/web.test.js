@@ -487,6 +487,24 @@ test('camera_base_mm が 0 のとき既定に化けない（0 は正しい値）
   assert.equal(app.targetFromFloor('2955', 'x'), 500);
 });
 
+test('警告の音が鳴らないときは理由を出してそのまま動くことを知らせる（WP-LIFT-25）', () => {
+  // audible: no のときだけ出す（変異 11）
+  assert.equal(app.warnText({on: true, audible: 'no', reason: 'no_reply'}),
+    '警告の音が鳴りません（機体のスピーカーから返事がありません）。昇降機はそのまま動きます');
+  assert.equal(app.warnText({on: true, audible: 'no', reason: 'muted'}),
+    '警告の音が鳴りません（機体の画面で音が切られています）。昇降機はそのまま動きます');
+  assert.match(app.warnText({on: true, audible: 'no', reason: 'preempted'}), /ほかの音を鳴らしています/);
+  assert.match(app.warnText({on: true, audible: 'no', reason: 'no_audio'}), /機体で音を出せません/);
+  assert.match(app.warnText({on: true, audible: 'no', reason: 'not_playing'}), /鳴っていません/);
+  assert.match(app.warnText({on: true, audible: 'no', reason: ''}), /鳴っていません/);
+  // それ以外・古いファーム（warn 無し）では出さない
+  assert.equal(app.warnText({on: true, audible: 'ok', reason: ''}), null);
+  assert.equal(app.warnText({on: true, audible: 'wait', reason: ''}), null);
+  assert.equal(app.warnText({on: false, audible: 'none', reason: ''}), null);
+  assert.equal(app.warnText(undefined), null);
+  assert.equal(app.warnText(null), null);
+});
+
 test('update の start で操作のボタンを無効にし、failed で元に戻す（WP-LIFT-23）', () => {
   assert.equal(app.updateDisablesButtons('start'), true);
   assert.equal(app.updateDisablesButtons('failed'), false);

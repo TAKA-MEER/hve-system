@@ -128,6 +128,43 @@ const char* goto_status_name(GotoStatus status) {
   return "NOT_ARRIVED";
 }
 
+const char* warn_audible_name(WarnAudible value) {
+  switch (value) {
+    case WarnAudible::WAIT:
+      return "wait";
+    case WarnAudible::OK:
+      return "ok";
+    case WarnAudible::NO:
+      return "no";
+    case WarnAudible::NONE:
+      break;
+  }
+  return "none";
+}
+
+bool warn_audible_from_name(const char* name, WarnAudible* out) {
+  if (name == nullptr) {
+    return false;
+  }
+  if (std::strcmp(name, "none") == 0) {
+    *out = WarnAudible::NONE;
+    return true;
+  }
+  if (std::strcmp(name, "wait") == 0) {
+    *out = WarnAudible::WAIT;
+    return true;
+  }
+  if (std::strcmp(name, "ok") == 0) {
+    *out = WarnAudible::OK;
+    return true;
+  }
+  if (std::strcmp(name, "no") == 0) {
+    *out = WarnAudible::NO;
+    return true;
+  }
+  return false;
+}
+
 const char* standalone_ceiling_name(StandaloneCeiling value) {
   switch (value) {
     case StandaloneCeiling::USE:
@@ -592,6 +629,11 @@ size_t state_encode(const LiftState& state, char* out, size_t out_size) {
     arm["confirm"] = nullptr;
   }
   set_tri(arm, "out", state.arm.out);
+  // 警告の音（DetailedDesign-warn.md §4。WP-LIFT-25）
+  JsonObject warn = obj["warn"].to<JsonObject>();
+  warn["on"] = state.warn.on;
+  warn["audible"] = warn_audible_name(state.warn.audible);
+  warn["reason"] = state.warn.audible == WarnAudible::NO ? state.warn.reason : "";
   JsonArray provisional = obj["provisional"].to<JsonArray>();
   for (size_t i = 0; i < sizeof(kProvisional) / sizeof(kProvisional[0]); ++i) {
     provisional.add(kProvisional[i]);
@@ -781,6 +823,21 @@ bool state_decode(const char* text, LiftState* out) {
     return false;
   }
 
+  // warn は足した欄。欠けている・null は既定（off / none）
+  if (obj["warn"].is<JsonObject>()) {
+    JsonObject warn = obj["warn"].as<JsonObject>();
+    if (!warn["on"].is<bool>() || !warn["audible"].is<const char*>()) {
+      return false;
+    }
+    if (!warn_audible_from_name(warn["audible"].as<const char*>(), &out->warn.audible)) {
+      return false;
+    }
+    out->warn.on = warn["on"].as<bool>();
+    copy_text_field(out->warn.reason, sizeof(out->warn.reason), warn["reason"]);
+  } else if (!obj["warn"].isNull()) {
+    return false;
+  }
+
   JsonArray modules = obj["modules"].as<JsonArray>();
   if (modules.size() > static_cast<size_t>(LIFT_MODULE_LIST_MAX)) {
     return false;
@@ -817,5 +874,48 @@ bool state_decode(const char* text, LiftState* out) {
     copy_text_field(info.fw, sizeof(info.fw), item["fw"]);
     out->module_count++;
   }
+  return true;
+}
+
+size_t warn_encode(bool on, uint32_t seq, char* out, size_t out_size) {
+  if (out == nullptr || out_size == 0) {
+    return 0;
+  }
+  JsonDocument doc;
+  JsonObject obj = doc.to<JsonObject>();
+  obj["src"] = "lift";
+  obj["on"] = on;
+  obj["seq"] = seq;
+  const size_t needed = measureJson(doc);
+  if (needed >= out_size) {
+    return 0;
+  }
+  return serializeJson(doc, out, out_size);
+}
+
+bool warn_reply_decode(const char* text, WarnReply* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  *out = WarnReply();
+  JsonDocument doc;
+  JsonObject obj;
+  if (!read_object(text, &doc, &obj)) {
+    return false;
+  }
+  // src が "lift" のものだけ受ける（th の受け口。違う src は捨てる）
+  if (!obj["src"].is<const char*>() || std::strcmp(obj["src"].as<const char*>(), "lift") != 0) {
+    return false;
+  }
+  if (!obj["playing"].is<bool>()) {
+    return false;
+  }
+  out->playing = obj["playing"].as<bool>();
+  if (obj["seq"].is<int>()) {
+    out->seq = obj["seq"].as<int>();
+  }
+  copy_text_field(out->cue, sizeof(out->cue), obj["cue"]);
+  // reason は 15 文字で切る（copy_text_field が大きさ-1 で切る）
+  copy_text_field(out->reason, sizeof(out->reason), obj["reason"]);
   return true;
 }

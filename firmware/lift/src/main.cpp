@@ -10,6 +10,7 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/portmacro.h>
 
@@ -17,16 +18,10 @@
 
 #include "button_input.h"
 #include "cmd_codec.h"
-#include "config.h"
-#include "hal_esp32.h"
-#include "lift_arbiter.h"
-#include "lift_controller.h"
-#include "lift_decide.h"
-#include "lift_settings.h"
-#include "web_assets.h"  // 生成物（scripts/embed_web.py が web/ から作る）
-
 // 無線 AP の SSID とパスワードはコードに直書きしない（DetailedDesign-names.md §2）。
 // secrets.h が無い状態でもビルドは通す（空の値で組む。WiFi に繋がないだけ）。
+// 警告の音の送り先（LIFT_WARN_HOST / LIFT_WARN_PORT）の上書きもここから効かせるため、
+// config.h より前に読む（config.h は #ifndef で既定を置く。-warn.md §1）
 #if __has_include("secrets.h")
 #include "secrets.h"
 #else
@@ -34,6 +29,13 @@
 #define WIFI_SSID ""
 #define WIFI_PASSWORD ""
 #endif
+#include "config.h"
+#include "hal_esp32.h"
+#include "lift_arbiter.h"
+#include "lift_controller.h"
+#include "lift_decide.h"
+#include "lift_settings.h"
+#include "web_assets.h"  // 生成物（scripts/embed_web.py が web/ から作る）
 
 namespace {
 
@@ -67,6 +69,15 @@ LiftSettings g_settings;
 // 点検用の物理ボタン（DetailedDesign.md §4.1.3）。読みと渡し方は lib/lift_core/button_input
 ButtonInput g_button;
 bool g_using_defaults = true;
+
+// 警告の音の UDP（WP-LIFT-25。-warn.md §5）。1 つのソケットで送り、返事も同じソケットで受ける
+WiFiUDP g_warn_udp;
+bool g_warn_udp_begun = false;
+uint32_t g_warn_seq = 0;             // 送るたびに 1 増やす通し番号
+bool g_warn_prev_on = false;         // 直前の周期の warn_sound_on()
+int g_warn_off_left = 0;             // 止めたあと on:false をあと何回送るか
+uint32_t g_warn_last_send_ms = 0;    // 最後に送った時刻
+bool g_warn_send_started = false;    // g_warn_last_send_ms が有効か
 
 int g_state_seq = 0;  // state 送出ごとの連番（DetailedDesign-protocol.md §2.2）
 StopReason g_logged_reason = StopReason::NONE;
@@ -658,6 +669,85 @@ void start_ota() {
 }
 
 // 無線が落ちていたら張り直す。mDNS は繋がったときに 1 回だけ始める
+// 警告の音の返事を全部読む（-warn.md §5）。loop() から step の前に呼ぶ。
+// 送り元のアドレスは確かめない（同じ AP の中だけ）。WiFi が繋がっていなければ何もしない
+void poll_warn_replies(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  if (!g_warn_udp_begun) {
+    g_warn_udp_begun = g_warn_udp.begin(LIFT_WARN_PORT) != 0;
+    if (!g_warn_udp_begun) {
+      return;
+    }
+  }
+  int packet_size = g_warn_udp.parsePacket();
+  while (packet_size > 0) {
+    char text[256];
+    const int len = g_warn_udp.read(reinterpret_cast<uint8_t*>(text), sizeof(text) - 1);
+    if (len > 0) {
+      text[len] = '\0';
+      WarnReply reply;
+      if (warn_reply_decode(text, &reply)) {
+        controller.on_warn_reply(reply, now);
+      }
+    }
+    packet_size = g_warn_udp.parsePacket();
+  }
+}
+
+// 警告の音を 1 通送る。送れなくても何もしない（動きは変えない。-warn.md §5）
+void send_warn_packet(bool on) {
+  char text[64];
+  if (warn_encode(on, g_warn_seq, text, sizeof(text)) == 0) {
+    return;
+  }
+  g_warn_seq++;
+  if (!g_warn_udp.beginPacket(LIFT_WARN_HOST, LIFT_WARN_PORT)) {
+    return;
+  }
+  g_warn_udp.write(reinterpret_cast<const uint8_t*>(text), std::strlen(text));
+  g_warn_udp.endPacket();
+}
+
+// 鳴らすよう頼んでいる間は on:true を周期ごとに送り、真 → 偽に替わったら
+// on:false をその周期から OFF_REPEAT 回送る（-warn.md §5）。step のあとに呼ぶ
+void poll_warn_send(uint32_t now) {
+  const bool on = controller.warn_sound_on();
+  if (on && !g_warn_prev_on) {
+    g_warn_off_left = 0;
+    g_warn_send_started = false;
+  }
+  if (!on && g_warn_prev_on) {
+    g_warn_off_left = LIFT_WARN_OFF_REPEAT;
+    g_warn_send_started = false;
+  }
+  g_warn_prev_on = on;
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  if (!g_warn_udp_begun) {
+    g_warn_udp_begun = g_warn_udp.begin(LIFT_WARN_PORT) != 0;
+    if (!g_warn_udp_begun) {
+      return;
+    }
+  }
+  const bool due = !g_warn_send_started || (now - g_warn_last_send_ms >= LIFT_WARN_SEND_MS);
+  if (!due) {
+    return;
+  }
+  if (on) {
+    send_warn_packet(true);
+    g_warn_last_send_ms = now;
+    g_warn_send_started = true;
+  } else if (g_warn_off_left > 0) {
+    send_warn_packet(false);
+    g_warn_last_send_ms = now;
+    g_warn_send_started = true;
+    g_warn_off_left--;
+  }
+}
+
 void poll_wifi(uint32_t now) {
   if (WIFI_SSID[0] == '\0') {
     return;
@@ -799,8 +889,14 @@ void loop() {
   // 2) エンコーダの数を読み、高さを更新する。loop() は止めない
   hal.poll(now);
 
+  // 2a) 警告の音の返事を全部読む（step の前に覚える。-warn.md §5）
+  poll_warn_replies(now);
+
   // 3) 判定してモータへ出し、状態を更新する
   LiftState state = controller.step(now);
+
+  // 3a) 警告の音を頼む／止める（on:true は周期ごと、on:false は止めた周期から 3 回）
+  poll_warn_send(now);
 
   // 4) 停止理由が変わったときだけシリアルへ出す（10 Hz で毎回出すと追えない）
   if (!g_have_logged_reason || state.reason != g_logged_reason) {

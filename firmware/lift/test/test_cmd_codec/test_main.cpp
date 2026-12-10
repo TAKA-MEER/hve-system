@@ -88,6 +88,11 @@ LiftState worst_case_state() {
   state.arm.confirm = 2147483647;
   state.arm.out = ArmTri::NO;
   state.reason = StopReason::ARM_LINK;
+  // 警告の音（WP-LIFT-25）。いちばん長い形（on・no・reason 15 文字）
+  state.warn.on = true;
+  state.warn.audible = WarnAudible::NO;
+  std::memset(state.warn.reason, 'w', 15);
+  state.warn.reason[15] = '\0';
   return state;
 }
 
@@ -778,6 +783,73 @@ void test_state_decode_without_standalone_is_the_old_shape_and_unknown_is_reject
   TEST_ASSERT_FALSE(state_decode(bad.c_str(), &back));
 }
 
+void test_warn_encode_and_reply_decode() {
+  char json[128];
+  TEST_ASSERT_GREATER_THAN(0, warn_encode(true, 12, json, sizeof(json)));
+  TEST_ASSERT_EQUAL_STRING("{\"src\":\"lift\",\"on\":true,\"seq\":12}", json);
+  TEST_ASSERT_GREATER_THAN(0, warn_encode(false, 13, json, sizeof(json)));
+  TEST_ASSERT_EQUAL_STRING("{\"src\":\"lift\",\"on\":false,\"seq\":13}", json);
+  TEST_ASSERT_EQUAL_INT(0, static_cast<int>(warn_encode(true, 1, json, 4)));
+
+  WarnReply reply;
+  TEST_ASSERT_TRUE(warn_reply_decode(
+      "{\"src\":\"lift\",\"seq\":12,\"playing\":true,\"cue\":\"warn1\",\"reason\":\"\"}", &reply));
+  TEST_ASSERT_TRUE(reply.playing);
+  TEST_ASSERT_EQUAL_INT(12, reply.seq);
+  TEST_ASSERT_EQUAL_STRING("warn1", reply.cue);
+  TEST_ASSERT_TRUE(warn_reply_decode(
+      "{\"src\":\"lift\",\"playing\":false,\"reason\":\"muted\"}", &reply));
+  TEST_ASSERT_FALSE(reply.playing);
+  TEST_ASSERT_EQUAL_STRING("muted", reply.reason);
+  // reason は 15 文字で切る
+  TEST_ASSERT_TRUE(warn_reply_decode(
+      "{\"src\":\"lift\",\"playing\":false,\"reason\":\"12345678901234567890\"}", &reply));
+  TEST_ASSERT_EQUAL_STRING("123456789012345", reply.reason);
+}
+
+void test_warn_reply_decode_rejects_other_src_and_broken() {
+  WarnReply reply;
+  // src が違う返事は受けない（変異 10）
+  TEST_ASSERT_FALSE(warn_reply_decode(
+      "{\"src\":\"arm\",\"playing\":true,\"reason\":\"\"}", &reply));
+  TEST_ASSERT_FALSE(warn_reply_decode("{\"playing\":true}", &reply));
+  TEST_ASSERT_FALSE(warn_reply_decode("{\"src\":\"lift\"}", &reply));
+  TEST_ASSERT_FALSE(warn_reply_decode("{\"src\":\"lift\",\"playing\":1}", &reply));
+  TEST_ASSERT_FALSE(warn_reply_decode("not json", &reply));
+  TEST_ASSERT_FALSE(warn_reply_decode(nullptr, &reply));
+}
+
+void test_state_warn_round_trips() {
+  LiftState state = moving_state();
+  state.warn.on = true;
+  state.warn.audible = WarnAudible::NO;
+  std::strncpy(state.warn.reason, "no_reply", sizeof(state.warn.reason) - 1);
+  char json[2048];
+  TEST_ASSERT_GREATER_THAN(0, state_encode(state, json, sizeof(json)));
+  const std::string text(json);
+  TEST_ASSERT_TRUE(text.find("\"warn\":{\"on\":true,\"audible\":\"no\","
+                             "\"reason\":\"no_reply\"}") !=
+                 std::string::npos);
+  LiftState back;
+  TEST_ASSERT_TRUE(state_decode(json, &back));
+  TEST_ASSERT_TRUE(back.warn.on);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(WarnAudible::NO), static_cast<int>(back.warn.audible));
+  TEST_ASSERT_EQUAL_STRING("no_reply", back.warn.reason);
+  // audible が no でなければ reason は "" で出す
+  state.warn.audible = WarnAudible::OK;
+  TEST_ASSERT_GREATER_THAN(0, state_encode(state, json, sizeof(json)));
+  TEST_ASSERT_TRUE(std::string(json).find("\"audible\":\"ok\",\"reason\":\"\"") !=
+                 std::string::npos);
+  // warn が無い古い形でも読める（既定 off / none）
+  std::string old_shape(json);
+  const size_t pos = old_shape.find(",\"warn\":{");
+  TEST_ASSERT_TRUE(pos != std::string::npos);
+  old_shape.erase(pos, old_shape.find('}', pos) - pos + 1);
+  TEST_ASSERT_TRUE(state_decode(old_shape.c_str(), &back));
+  TEST_ASSERT_FALSE(back.warn.on);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(WarnAudible::NONE), static_cast<int>(back.warn.audible));
+}
+
 int main(int /*argc*/, char** /*argv*/) {
   UNITY_BEGIN();
 
@@ -826,6 +898,9 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_state_encode_reports_every_stop_reason);
   RUN_TEST(test_state_encode_reports_zero_when_buffer_is_short);
   RUN_TEST(test_state_decode_rejects_broken_input);
+  RUN_TEST(test_warn_encode_and_reply_decode);
+  RUN_TEST(test_warn_reply_decode_rejects_other_src_and_broken);
+  RUN_TEST(test_state_warn_round_trips);
 
   return UNITY_END();
 }

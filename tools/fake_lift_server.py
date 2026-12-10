@@ -85,11 +85,12 @@ LIFT_STATE_PERIOD_MS = 100  # 仮
 LIFT_MOTOR_MAX_PCT_DEFAULT = 50  # モータへの出力の上限の既定値 [%]（Spec-ui §2.1）
 LIFT_MOTOR_MAX_PCT_MIN = 10  # 同・下限（上限は LIFT_DUTY_ABS_MAX_PCT）
 LIFT_GOTO_TOL_MM = 10  # 仮（目標に着いたとみなす幅。spec H-M6）
+LIFT_WARN_REPLY_GRACE_MS = 600  # 仮（警告の音の返事の猶予。WP-LIFT-25。返事は来ない扱い）
 LIFT_ARM_LINK_TIMEOUT_MS = 1000  # 仮（`arm` をこの時間受けないと通信できない。protocol-arm §4）
 LIFT_MODULE_MAX_CONN = 6  # 仮（/ws/module の上限。超えた新しい接続は閉じる）
 LIFT_WS_UI_PATH = "/ws/ui"
 LIFT_WS_MODULE_PATH = "/ws/module"
-FW = "fake-0.4.0"
+FW = "fake-0.5.0"
 PROVISIONAL = ["CEILING_STALE_MS", "LIFT_MAX_RUN_PCT"]
 
 DEFAULT_SETTINGS = {
@@ -338,6 +339,8 @@ class FakeLift:
         self._run_dir = "stop"
         self._turning = False
         self._run_at = now_ms()
+        self._warn_on = False  # 警告の音を頼んでいるか（動いている間だけ真。WP-LIFT-25）
+        self._warn_started_at = 0  # 鳴らし始めた時刻（猶予の判定用）
         self.state: dict = {}
         self.step(now_ms())
 
@@ -726,6 +729,12 @@ class FakeLift:
                          and self._owner is not None and out_dir == cmd_dir)
         self._run_at = now
         self._run_speed = cmd_speed if self._turning else 0
+        # 警告の音（WP-LIFT-25。待機は無い。動いている間だけ頼む。返事は来ない扱い）
+        if self._turning and not self._warn_on:
+            self._warn_on = True
+            self._warn_started_at = now
+        elif not self._turning:
+            self._warn_on = False
 
         moving = self._turning
         if moving:
@@ -793,6 +802,12 @@ class FakeLift:
             shown = {"used": False, "from": None, "status": None, "mm": None,
                      "age_ms": None, "ok": None, "reason": None}
         shown["standalone"] = self._standalone_ceiling(now)[0]
+        if not self._warn_on:
+            warn = {"on": False, "audible": "none", "reason": ""}
+        elif now - self._warn_started_at < LIFT_WARN_REPLY_GRACE_MS:
+            warn = {"on": True, "audible": "wait", "reason": ""}
+        else:
+            warn = {"on": True, "audible": "no", "reason": "no_reply"}
         modules = [{"name": self.name_of(cid), "role": c["role"], "operator": c["operator"],
                     "ceiling_sensor": c["has_sensor"], "busy_label": c["busy_label"],
                     "ip": c["ip"], "fw": c["fw"]}
@@ -810,6 +825,7 @@ class FakeLift:
             "modules": modules,
             "goto": dict(self._goto) if self._goto else None,
             "arm": arm_state,
+            "warn": warn,
             "provisional": list(PROVISIONAL), "cmd_age_ms": 0, "fw": FW,
         }
         if self._owner_cmd:
