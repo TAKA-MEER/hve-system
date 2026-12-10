@@ -212,6 +212,17 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`PendingType::ARM`**・**`ARM_CONFIRM`**・`load_arm_latch`・`store_arm_latch` | `main.cpp` |
 | `state.owner_kind` の値 **3** | アームの制御器（`owner: "arm"`）。0 = ui・1 = module・2 = button |
 
+**警告の音（2026-12-10。`WP-LIFT-25`）で足すもの**。中身は [-warn.md](DetailedDesign-warn.md):
+
+| 名前 | 中身 |
+| --- | --- |
+| **`LiftWarn`**・**`WarnPhase`**（`OFF`・`RUN`）・**`WarnAudible`**（`NONE`・`WAIT`・`OK`・`NO`）・**`WarnReply`**・**`WarnInfo`**・**`LiftState::warn`** | `lift_warn.h`（`lift_decide.h` が `WarnInfo` を載せる）。`state.warn` の `on`・`audible`・`reason` の元（`WP-LIFT-25`）。動き出す前の待機は無い（2026-12-10 改定。`LiftWarn::update` は出力を遅らせない）|
+| **`warn_encode`**・**`warn_reply_decode`** | `cmd_codec.h`。昇降部 → th のラズパイの頼みと、その返事の JSON |
+| **`LiftController::on_warn_reply`**・**`warn_sound_on`** | `lift_controller.h`。返事は画面の `audible` 判定用だけで、門には効かせない |
+| **`LIFT_WARN_HOST`**・**`LIFT_WARN_PORT`** | `config.h`（`secrets.h` で上書き可）。既定 `"192.168.5.1"`・8767（th のラズパイの受け口） |
+| **`LIFT_WARN_SEND_MS`**・**`LIFT_WARN_OFF_REPEAT`** | `config.h`。100・3 |
+| **`LIFT_WARN_REPLY_GRACE_MS`**・**`LIFT_WARN_REPLY_STALE_MS`** | `lift_warn.h`。600・600（**仮**） |
+
 **単体の操作でも天井で止める（2026-11-06。`WP-LIFT-15`・`WP-LIFTUI-04`・`WP-CAM-11`）で足すもの**。中身は [-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.5・[-protocol.md](DetailedDesign-protocol.md) §3:
 
 | 名前 | 中身 |
@@ -298,6 +309,9 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | `LIFT_STATE_TEXT_MAX` | **`cmd_codec.h`**（`config.h` から移した。native の試験が最大の `state` を作って測れるように） | 2304 | `modules` を 6 本並べ `busy_label` を 48 バイト・名前・IP・`fw` を最大に、`state.arm` も最大（`confirm` が 10 桁・`false` の欄）にした `state` が **1787 バイト**。その約 1.3 倍（`test_state_worst_case_fits_text_max`。`WP-LIFT-13`。`WP-LIFT-18` で 1770 から測り直し。値は変えていない） |
 | `LIFT_MDNS_NAME` / `LIFT_HTTP_PORT` | `config.h` | `hve-lift` / 80 | 旧版 |
 | **`LIFT_OTA_PORT`** | `config.h` | 3232 | ArduinoOTA の既定。[-ota.md](DetailedDesign-ota.md) §1（`WP-LIFT-23`） |
+| **`LIFT_WARN_HOST`** / **`LIFT_WARN_PORT`** | `config.h`（`secrets.h` の同じ名前の define があればそちら） | `"192.168.5.1"` / 8767 | th のラズパイの警告の音の受け口（[-warn.md](DetailedDesign-warn.md) §1。`WP-LIFT-25`） |
+| **`LIFT_WARN_SEND_MS`** / **`LIFT_WARN_OFF_REPEAT`** | `config.h` | 100 / 3 | on:true の周期・止めたときに on:false を送る回数（[-warn.md](DetailedDesign-warn.md) §5） |
+| **`LIFT_WARN_REPLY_GRACE_MS`** / **`LIFT_WARN_REPLY_STALE_MS`** | `lift_warn.h` | 600 / 600 | **仮**（返事の猶予・古さ。[-warn.md](DetailedDesign-warn.md) §2.2） |
 | **`env:esp32dev_ota`** | `platformio.ini` | `extends = env:esp32dev`・`upload_protocol = espota`・`upload_port = hve-lift.local` | 無線でのファームの更新（`WP-LIFT-23`）。`env:esp32dev_manual` には入れない |
 | **`update`**（`/ws/ui` の昇降部 → 画面のフレーム。`phase`: `start` ／ `failed`） | `main.cpp`・`app.js` | `{"type":"update","phase":"start"}` ／ `{"type":"update","phase":"failed"}` | [-ota.md](DetailedDesign-ota.md) §6（`WP-LIFT-23`）。`/ws/module` には送らない |
 | **`LiftController::update_allowed`**・**`begin_update`**・**`end_update`** | `lift_controller.h` | 更新してよいか・始める・終える（失敗のとき）。`update_allowed` は持ち主がいない・`goto` の実行中でない・直近の `step` のモータへの出力が 0 のすべてを満たすとき真 | [-ota.md](DetailedDesign-ota.md) §2・§3（`WP-LIFT-23`） |

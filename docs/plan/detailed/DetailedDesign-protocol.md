@@ -74,6 +74,7 @@
 | `ui_clients` | `/ws/ui` に繋いでいる画面の数 |
 | `module` | 上部モジュールの接続。`connected` が `false` なら他は `null` |
 | `provisional` | 仮値のまま動いている昇降部の定数名（`DD-3`） |
+| `warn` | 警告の音（`WP-LIFT-25`。[-warn.md](DetailedDesign-warn.md) §4）。`{"on":bool,"audible":"none"｜"wait"｜"ok"｜"no","reason":""}`。`on` は動いている間だけ真。`audible` が `no` のときだけ `reason` に理由（`no_reply`・`not_playing`・`muted`・`preempted`・`no_audio`。th の返事の値はそのまま）が出る。**鳴らなくても昇降機はそのまま動く**（動き出す前の待機は無い。2026-12-10 改定）。欄が無い古いファームでは画面は何も出さない |
 
 ## 3. 昇降部の HTTP
 
