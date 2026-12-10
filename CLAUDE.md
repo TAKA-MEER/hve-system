@@ -48,6 +48,7 @@ th-system（`../th-system`）の仕様書が「範囲外（別担当）」とし
 - **th-system から独立させる。通信しない・走行禁止などの連動も設けない**（ユーザー決定 2026-09-25。
   旧版 [Spec.md](docs/plan/archive/v1/spec/Spec.md) §4 `HD-1`。v2 にも引き継ぐ: [Spec-open.md](docs/plan/spec/Spec-open.md) §1）。互いの仕様変更を波及させないため。
   **th-system と信号をやり取りする設計・実装を持ち込まない。**要りそうになったら、先にユーザーに確認して spec を直す。
+  **例外は、昇降部が th のラズパイへ警告の音を鳴らす頼みを送ることだけ**（2026-12-10 ユーザー決定。th の PC とは通信しない。[Spec-safety.md](docs/plan/spec/Spec-safety.md) §6）。
 - 共有するのは機体と無線 AP（`th-rpi-ap`。将来名前が変わる）だけ。**AP 名をコードに直書きしない。**
 - **th-system のリポジトリは、ユーザーの指示があるときだけ編集する。**別の正本と運用ルールを持つので、
   触るときは th-system の `CLAUDE.md` に従う（作業前の `git status`・自分のファイルだけステージ）。
