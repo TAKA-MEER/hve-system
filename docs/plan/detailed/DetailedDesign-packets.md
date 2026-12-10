@@ -131,7 +131,7 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 22（2026-12-07。昇降機の下端を 655 mm 上げた〈機械の上端はそのまま〉。spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b・[Spec-ui.md](../spec/Spec-ui.md) §2）**: `WP-LIFT-24` だけ。値を変えるだけで、取り決めの形は変えない。**ESP32 に保存済みの `camera_base_mm` は書き換わらない**（いまの ESP32 は `WP-LIFT-22` の前の版なので、次に書き込むと NVS に無く新しい既定 2455 になる）。
 
-**段階 23（2026-12-10。動く前と動いている間の警告の音。spec [Spec-safety.md](../spec/Spec-safety.md) §6・[-warn.md](DetailedDesign-warn.md)）**: `WP-LIFT-25` だけ。**互換**: 上部モジュールとの取り決めは `state.warn` を足すだけ。動き出しが 2 秒遅れる（-warn.md §8）。th 側の再生はまだ無いので、実機では `no_reply` が出る。
+**段階 23（2026-12-10。動いている間の警告の音。spec [Spec-safety.md](../spec/Spec-safety.md) §6・[-warn.md](DetailedDesign-warn.md)）**: `WP-LIFT-25` だけ。**互換**: 上部モジュールとの取り決めは `state.warn` を足すだけ。動き出しは遅れない。th 側の再生はまだ無いので、実機では `no_reply` が出る。
 
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
@@ -998,20 +998,20 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   5. 偽の昇降部（それぞれ）の既定・上端を 1800 に戻す
   6. 画面（それぞれ）の取れないときの既定を 1800 に戻す
 
-### `WP-LIFT-25` 動く前と動いている間の警告の音
+### `WP-LIFT-25` 動いている間の警告の音
 
 - 読む節: [-warn.md](DetailedDesign-warn.md) 全部、spec [Spec-safety.md](../spec/Spec-safety.md) §6、th-system の受け口（th-system [DetailedDesign-names.md](../../../../th-system/docs/plan/detailed/DetailedDesign-names.md) §6.2 の末尾。読むだけ）
-- 作るもの: `lift_core/lift_warn.h/.cpp`（`LiftWarn`。`test/test_lift_warn/` に試験）・`cmd_codec` の `warn_encode`・`warn_reply_decode` と `state` の `warn`（`test_cmd_codec`）・`LiftController` への組み込み（-warn.md §3。`test_lift_controller` に試験）・`main.cpp` の UDP（-warn.md §5）・`config.h` の名前・`secrets.h.example` に上書きの例・昇降部の画面（`app.js`）の表示（-warn.md §6）と試験・偽の昇降部 `tools/fake_lift_server.py` にも同じ 2 秒と `state.warn`（画面の試験が使うため。返事は来ない扱いで `audible: no`・`no_reply`）・`lift_core_version` を上げる・-names.md・-protocol.md に名前と `state.warn`・**`docs/使い方.md`**（動かすと 2 秒鳴らしてから動く・「鳴りません」の意味）
+- 作るもの: `lift_core/lift_warn.h/.cpp`（`LiftWarn`。`test/test_lift_warn/` に試験）・`cmd_codec` の `warn_encode`・`warn_reply_decode` と `state` の `warn`（`test_cmd_codec`）・`LiftController` への組み込み（-warn.md §3。`test_lift_controller` に試験）・`main.cpp` の UDP（-warn.md §5）・`config.h` の名前・`secrets.h.example` に上書きの例・昇降部の画面（`app.js`）の表示（-warn.md §6）と試験・偽の昇降部 `tools/fake_lift_server.py` にも `state.warn`（画面の試験が使うため。返事は来ない扱いで `audible: no`・`no_reply`）・`lift_core_version` を上げる・-names.md・-protocol.md に名前と `state.warn`・**`docs/使い方.md`**（動いている間鳴らす・「鳴りません」の意味）
 - 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`-e esp32dev_ota`・`-e esp32dev_manual`・`node --test firmware/lift/web/tests/web.test.js`・`.venv/bin/python -m pytest tools/tests` が通る。次の変異がそれぞれ赤:
-  1. 門が 2 秒待たない（`PREROLL` を飛ばす・`LIFT_WARN_PREROLL_MS` を 0 にする）
-  2. 門が返事を待つ（`audible` が `ok` でないと `RUN` へ進まない）
-  3. 止まったあと `OFF` に戻らない（押し直しで待たずに動く）
-  4. `PREROLL` の間に `sound_on()` が偽・`RUN` の間に偽・止まっても真のまま
-  5. **`LiftController::step` が門を通さずにモータへ出す**（hold を受けた最初の周期から 1999 ms までモータが停止、2000 ms で回ることを、偽 HAL のモータで縛る）
-  6. 鳴らしている 2 秒の間に #8a の数え・連続駆動の積算が進む
-  7. 上下端・天井などで止める判定が、鳴らしている間・`RUN` の間に効かない（止めるのに 2 秒待つ）
+  1. `LiftWarn` がモータへの出力を遅らせる・止める（返事が無いと動かない など）
+  2. （欠番。2026-12-10 に 2 秒の待機を取り消した）
+  3. 止まったあと `OFF` に戻らない
+  4. 動いている間に `sound_on()` が偽・止まっても真のまま
+  5. **`LiftController::step` が hold を受けた最初の周期でモータを回さない**（偽 HAL のモータで縛る）
+  6. （欠番）
+  7. 上下端・天井などで止める判定が、鳴らしている間に効かない
   8. 更新中（`begin_update`）に鳴らしたまま
   9. `audible` の判定（返事なし → `no_reply`・`playing:false` → 理由・古い返事 → `no_reply`・猶予の間は `wait`）
   10. `warn_reply_decode` が `src` の違う返事を受ける
-  11. 画面が `phase: preroll` でも `audible: no` でも何も出さない
+  11. 画面が `audible: no` で何も出さない
 - `main.cpp` の配線（10 Hz で送る・止まったら `on:false` を 3 回・返事を全部読む・WiFi が無いと送らない）は native では縛れないので、実装管理担当が差分を目で見て、実機で確かめる

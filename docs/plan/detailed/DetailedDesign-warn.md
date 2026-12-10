@@ -1,7 +1,8 @@
-# DetailedDesign-warn — 動く前と動いている間の警告の音
+# DetailedDesign-warn — 動いている間の警告の音
 
 spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決定。`HD-1` の例外）の実装。パケットは [-packets.md](DetailedDesign-packets.md) 段階 23 `WP-LIFT-25`。
 受け口は th-system が決めたもの（th-system [DetailedDesign-names.md](../../../../th-system/docs/plan/detailed/DetailedDesign-names.md) §6.2 の末尾「腕・昇降機の音の口」。th `d831833a`）。**th 側の再生はまだ無い**（2026-12-10 時点）。
+**2026-12-10 に、動き出す前の 2 秒の待機をユーザー決定で取り消した。昇降機はすぐ動き出し、動いている間だけ鳴らす。**
 
 ## 1. 形
 
@@ -11,28 +12,20 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決�
 | 送り・受け | `main.cpp`（`WiFiUDP`。1 つのソケットで送り、返事も同じソケットで受ける） |
 | JSON の作り・読み | `cmd_codec` に `warn_encode`・`warn_reply_decode`（native で試験する） |
 | 送り先 | `LIFT_WARN_HOST`（既定 `"192.168.5.1"`）・`LIFT_WARN_PORT`（既定 8767）。`config.h` に既定を置き、`secrets.h` に同じ名前の `#define` があればそちらを使う（AP の名前と同じく、置き換えはコードを直さずに済ませる。spec §6） |
-| 動き出す前に鳴らす時間 | `LIFT_WARN_PREROLL_MS` = 2000（**仮**。spec §6。`lift_decide.h` か `lift_warn.h`） |
 
 ## 2. `LiftWarn`（判定）
 
-### 2.1 門（動いてよいか）
+### 2.1 鳴らすか
 
-`bool LiftWarn::gate(bool want, uint32_t now_ms)`。`want` は「安全の判定まで通って、いまモータを回したい」（今の `step` の `moving` と同じ式: 持ち主がいる・`decided.reason == NONE`・向きが UP/DOWN で指令と同じ）。
+`void LiftWarn::update(bool want, uint32_t now_ms)`。`want` は「安全の判定まで通って、いまモータを回す」（今の `step` の `moving` と同じ式: 持ち主がいる・`decided.reason == NONE`・向きが UP/DOWN で指令と同じ）。
 
-| いまの段 | `want` | 次の段 | 返す |
-| --- | --- | --- | --- |
-| `OFF` | 偽 | `OFF` | 偽 |
-| `OFF` | 真 | `PREROLL`（始めた時刻を覚える） | 偽 |
-| `PREROLL` | 真・始めてから `LIFT_WARN_PREROLL_MS` 未満 | `PREROLL` | 偽 |
-| `PREROLL` | 真・`LIFT_WARN_PREROLL_MS` 以上 | `RUN` | **真** |
-| `RUN` | 真 | `RUN` | 真 |
-| `PREROLL`・`RUN` | 偽 | `OFF` | 偽 |
+| `want` | 段 |
+| --- | --- |
+| 真 | `RUN`（偽から真になった時刻を、§2.2 の猶予の起点に覚える） |
+| 偽 | `OFF` |
 
-- **鳴らすか（`sound_on()`）は段が `OFF` でないこと。**
-- **返事（鳴っているか）は門に効かせない。**返事が無くても 2 秒で `RUN` へ進む（spec §6）。
-- `want` が 1 周期でも偽になったら `OFF` に戻る。次に動かすときはまた 2 秒鳴らす（離してすぐ押し直しても待つ）。
-- `RUN` の間に向きだけ替わった（`want` が真のまま）ときは鳴らし続け、待たない。
-- 止める判定（上下端・天井・#4e・#8a・途絶など）は `lift_decide` が先に出すので `want` が偽になり、**待たずに止まる**。
+- **鳴らすか（`sound_on()`）は段が `RUN` であること。**
+- **`LiftWarn` はモータへの出力に一切関わらない**（待たせない・止めない）。返事（鳴っているか）も動きに効かせない（spec §6）。
 
 ### 2.2 鳴っているか（画面に出すだけ）
 
@@ -48,26 +41,22 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決�
 
 ## 3. `LiftController` への組み込み
 
-- `step` で、今の `moving` を `want` と読み替え、`moving = want && warn_.gate(want, now_ms)` にする。**モータへの出力・SpeedLoop・#8a の数え・連続駆動の積算は、この `moving` だけを見る**（鳴らしている 2 秒の間はモータを回していない扱い）。
-- `updating_` の枝（ファームの更新中）でも `warn_.gate(false, now_ms)` を呼び、鳴らすのをやめる。
+- `step` で、今の `moving` を決めたあとに `warn_.update(moving, now_ms)` を呼ぶ。**`moving` の式とモータへの出力は変えない。**
+- `updating_` の枝（ファームの更新中）でも `warn_.update(false, now_ms)` を呼び、鳴らすのをやめる。
 - `on_warn_reply(const WarnReply&, uint32_t now_ms)` を足し、`warn_.on_reply` へ渡す。
 - `warn_sound_on()` を足す（`main.cpp` が送るかを決めるのに使う）。
-- `goto` の実行中に鳴らしている 2 秒の間は、`goto.status` は `MOVING` のまま（止めた理由は無い）。
-- `update_allowed` は変えない（鳴らしている間は持ち主がいるので、もとから偽）。
 
 ## 4. state に足すもの
 
-`/ws/ui`・`/ws/module` の `state` に `warn` を足す（上部モジュールにも、動き出すまでの 2 秒を見せる）。
+`/ws/ui`・`/ws/module` の `state` に `warn` を足す（上部モジュールにも、鳴っているかを見せる）。
 
 ```json
-"warn": {"on": true, "phase": "preroll", "left_ms": 1400, "audible": "no", "reason": "no_reply"}
+"warn": {"on": true, "audible": "no", "reason": "no_reply"}
 ```
 
 | キー | 値 |
 | --- | --- |
 | `on` | 鳴らすよう頼んでいるか（`sound_on()`） |
-| `phase` | `off` ／ `preroll` ／ `run` |
-| `left_ms` | `preroll` のとき動き出すまでの残り [ms]。ほかは 0 |
 | `audible` | `none` ／ `wait` ／ `ok` ／ `no`（§2.2） |
 | `reason` | `audible` が `no` のときの理由（`no_reply`・`not_playing`・`muted`・`preempted`・`no_audio`。th の返事の値はそのまま通す〈長さは 15 文字で切る〉）。ほかは `""` |
 
@@ -90,7 +79,6 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決�
 
 | `state.warn` | 出すもの |
 | --- | --- |
-| `phase: preroll` | 「警告の音を鳴らしています。あと n.n 秒で動きます」 |
 | `audible: no` | 「警告の音が鳴りません（理由）。昇降機はそのまま動きます」。理由の文言: `no_reply`＝機体のスピーカーから返事がありません・`muted`＝機体の画面で音が切られています・`preempted`＝ほかの音を鳴らしています・`no_audio`＝機体で音を出せません・`not_playing`＝鳴っていません |
 | それ以外 | 出さない |
 
@@ -100,7 +88,6 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決�
 
 | 名前 | 置き場 | 値 |
 | --- | --- | --- |
-| `LIFT_WARN_PREROLL_MS` | `lift_core` | 2000（仮） |
 | `LIFT_WARN_REPLY_GRACE_MS`・`LIFT_WARN_REPLY_STALE_MS` | `lift_core` | 600・600（仮） |
 | `LIFT_WARN_SEND_MS` | `config.h` | 100 |
 | `LIFT_WARN_OFF_REPEAT` | `config.h` | 3 |
@@ -110,6 +97,5 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決�
 
 ## 8. 互換と波及
 
-- 上部モジュール（カメラモジュール・fk-system・ss-system）とアームの制御器から見ると、**動き出しが 2 秒遅れる**。その間 `state` は `dir: stop`・止めた理由なし・持ち主あり・`warn.phase: preroll`。hold は今までどおり送り続ければよい（2 秒は hold の途絶の時間より長いが、hold を送り続けている限り途絶にはならない）。
-- `goto` の「着かない」を時間で見ている相手は 2 秒ぶん余裕が要る。
-- 古い画面は `warn` を読まないので、2 秒動かないように見えるだけ。
+- 動き出しは遅れない。上部モジュール（カメラモジュール・fk-system・ss-system）とアームの制御器から見て変わるのは、`state.warn` が増えることだけ。
+- 古い画面は `warn` を読まないので、鳴らないことが出ないだけ。
