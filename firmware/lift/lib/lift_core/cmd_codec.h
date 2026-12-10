@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "lift_decide.h"  // LiftDir・LiftState・StopReason・Ceiling*・ModuleRole
+#include "lift_warn.h"    // WarnReply・WarnInfo（警告の音）
 
 // state を入れるバッファの大きさ。WP-LIFT-18 で、modules を上限まで並べ busy_label を
 // 最大にし、state.arm も最大にした state を実際に作って測った長さ（1787 バイト）に、
@@ -90,3 +91,11 @@ size_t state_encode(const LiftState& state, char* out, size_t out_size);
 
 // state の JSON を読む（往復を確かめるため）
 bool state_decode(const char* text, LiftState* out);
+
+// 警告の音の頼み（昇降部 → th のラズパイ。UTF-8 の JSON 1 つ。DetailedDesign-warn.md §5）。
+// {"src":"lift","on":true,"seq":n} を作って書き込んだバイト数を返す（バッファ不足は 0）
+size_t warn_encode(bool on, uint32_t seq, char* out, size_t out_size);
+
+// 警告の音の返事を読む（ラズパイ → 昇降部）。src が "lift" で playing が真偽値のものだけ true。
+// reason は 15 文字で切る（WarnReply::reason の大きさ）
+bool warn_reply_decode(const char* text, WarnReply* out);

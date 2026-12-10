@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "ceiling_check.h"  // StopReason・CeilingReport・CEILING_*
+#include "lift_warn.h"     // WarnInfo（state.warn）
 
 // 方向（DetailedDesign-protocol.md §2.1 の値 up / down / stop）
 enum class LiftDir : uint8_t {
@@ -143,6 +144,7 @@ struct LiftState {
   uint32_t cmd_age_ms = 0;
   GotoInfo goto_info;  // state.goto（C++ の予約語を避けた名前）
   ArmInfo arm;         // state.arm（測定機構。WP-LIFT-18）
+  WarnInfo warn;       // state.warn（警告の音。WP-LIFT-25）
 };
 
 // 判定の入力。全部「外界から受け取った値」だけで、状態を持たない。
