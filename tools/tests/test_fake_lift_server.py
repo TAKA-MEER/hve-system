@@ -147,6 +147,45 @@ def test_ui_can_go_up_without_a_ceiling():
     assert lift.step(1050)["dir"] == "up"
 
 
+def test_warn_is_on_while_moving_without_waiting():
+    """警告の音（WP-LIFT-25）: 待機は無く、動いた周期から warn.on・猶予の間は wait。"""
+    lift = FakeLift()
+    conn = lift.add_conn("ui")
+    hold = decode_hold(hold_text(), 1000)
+    assert hold is not None
+    lift.on_hold(conn, "ui", hold, 1000)
+    state = lift.step(1050)
+    assert state["dir"] == "up"  # 最初の周期から回る
+    assert state["warn"] == {"on": True, "audible": "wait", "reason": ""}
+    # 鳴らし始めて 600 ms までは wait、そのあとは返事が来ない扱いで no・no_reply
+    hold2 = decode_hold(hold_text(), 1600)
+    assert hold2 is not None
+    lift.on_hold(conn, "ui", hold2, 1600)
+    assert lift.step(1649)["warn"]["audible"] == "wait"
+    hold3 = decode_hold(hold_text(), 1650)
+    assert hold3 is not None
+    lift.on_hold(conn, "ui", hold3, 1650)  # hold の途絶（600 ms）に当たらないよう出し直す
+    state = lift.step(1650)
+    assert state["warn"] == {"on": True, "audible": "no", "reason": "no_reply"}
+    assert state["dir"] == "up"  # 鳴らなくてもそのまま動く
+
+
+def test_warn_turns_off_when_stopped():
+    """止まったら warn.on は偽・audible は none に戻る（WP-LIFT-25）。"""
+    lift = FakeLift()
+    conn = lift.add_conn("ui")
+    hold = decode_hold(hold_text(), 1000)
+    assert hold is not None
+    lift.on_hold(conn, "ui", hold, 1000)
+    assert lift.step(1050)["warn"]["on"] is True
+    lift.on_release(conn, 1)
+    state = lift.step(1100)
+    assert state["dir"] == "stop"
+    assert state["warn"] == {"on": False, "audible": "none", "reason": ""}
+    # 何もしていないときも同じ
+    assert FakeLift().step(2000)["warn"] == {"on": False, "audible": "none", "reason": ""}
+
+
 def test_module_with_too_near_cannot_go_up_but_can_go_down():
     """/ws/module の hold で天井が TOO_NEAR なのに上昇を許さない。"""
     lift = FakeLift()
