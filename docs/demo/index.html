@@ -56,38 +56,46 @@ input{font:inherit}
   color:var(--tx);font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden}
 #hdr .row2 b{font-weight:800}
 #app.portrait #hdr .row2{font-size:16px;gap:14px}
-/* スマホの縦持ち（幅 420 の縦積み）: 縮めずに読める大きさで並べ直す */
+/* スマホの縦持ち（幅 420 の縦積み）: 縮めずに読める大きさで並べ直し、映像とスティックに場所を回す */
 #app.phone #hdr{height:auto}
 #app.phone #hdr .row1{padding:0 10px}
 #app.phone .proj{display:none}
 #app.phone #screenName{margin-left:4px;font-size:20px;letter-spacing:0}
-#app.phone #demoPill{display:none}
-.phoneOnly{display:none}
-#app.phone .phoneOnly{display:inline}
-#app.phone.tight .ops{height:228px}
-#app.phone.tight #hdr .row2{font-size:14px;padding:4px 12px}
+#app.phone #demoPill{font-size:13px;padding:2px 8px;margin-left:6px}
+#app.phone .row1:has(#statePill:not(:empty)) #demoPill{display:none}   /* 動いている間は状態の札を優先 */
 #app.phone #statePill{font-size:15px;padding:3px 8px;margin-left:6px}
-#app.phone #hdr .row2{flex-direction:column;align-items:flex-start;gap:0;padding:6px 12px;font-size:15px;white-space:normal}
+#app.phone #hdr .row2{padding:5px 10px;font-size:14px}
+#app.phone #hdr .row2 > span{display:none}
+#app.phone #hdr .row2 > span.phoneOnly{display:inline}
+.phoneOnly{display:none}
 #app.phone #body{padding:8px;gap:8px}
 #app.phone .run{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px}
-#app.phone .ops{flex:none;height:270px}
 #app.phone .rcol{gap:8px}
 #app.phone .osd{right:8px}
 #app.phone .osd span{font-size:14px;padding:1px 7px}
 #app.phone .vbtn{min-width:52px;min-height:52px;font-size:15px;padding:0 10px}
+#app.phone .vbtn.phoneOnly{display:block}
 #app.phone .card{padding:8px 10px}
-#app.phone .readout{gap:12px}
-#app.phone .readout .big{font-size:28px}
+/* 高さは 1 行に */
+#app.phone .readout{gap:10px;padding:6px 10px}
+#app.phone .readout .big{font-size:24px}
+#app.phone .readout .big .cap{display:inline;font-size:14px;margin-right:6px}
+#app.phone .readout .sub{font-size:14px;margin-left:auto;white-space:nowrap}
+#app.phone .readout .big{white-space:nowrap}
+#app.phone .fl{display:none}
 #app.phone .goto{gap:8px}
-#app.phone .goto label{font-size:14px}
-#app.phone .goto input{width:112px;font-size:20px}
-#app.phone .toggle{height:60px}
+#app.phone .goto label{font-size:13px}
+#app.phone .goto input{width:104px;height:50px;font-size:20px}
+#app.phone .toggle{height:56px}
 #app.phone .toggle button{font-size:17px}
-#app.phone .ops{gap:8px}
-#app.phone .ops h2{font-size:15px}
-#app.phone .lift{grid-template-columns:1fr 24px;gap:6px}
-#app.phone .stick{max-height:180px}
-#app.phone .stickval{font-size:13px}
+/* 操作の段: スティックの列を広く。視点リセットは映像の上へ移す */
+#app.phone .ops{flex:none;height:250px;gap:8px;grid-template-columns:5fr 7fr}
+#app.phone.tight .ops{height:224px}
+#app.phone .ops h2{font-size:14px}
+#app.phone .lift{grid-template-columns:1fr 20px;gap:6px}
+#app.phone .stickwrap{align-items:center}
+#app.phone .stick{height:100%;max-height:none}
+#app.phone #viewReset{display:none}
 #app.phone .btn{font-size:16px;padding:0 8px}
 /* スマホの横持ち（高さ 480）: 案内の段を消して本文に回す */
 #app.short #hdr{height:50px}
@@ -169,13 +177,12 @@ input{font:inherit}
 .gauge{position:relative;border-radius:6px;background:var(--inset);border:1px solid var(--bd-hi)}
 .gauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 5px 5px}
 .stickwrap{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
-.stick{position:relative;height:calc(100% - 26px);max-height:240px;aspect-ratio:1;max-width:100%;border-radius:50%;border:3px solid #5b6675;background:var(--inset);touch-action:none;flex:none}
+.stick{position:relative;height:100%;max-height:240px;aspect-ratio:1;max-width:100%;border-radius:50%;border:3px solid #5b6675;background:var(--inset);touch-action:none;flex:none}
 .stick::before,.stick::after{content:'';position:absolute;background:#c3cad4}
 .stick::before{left:50%;top:10px;bottom:10px;width:2px;margin-left:-1px}
 .stick::after{top:50%;left:10px;right:10px;height:2px;margin-top:-1px}
 .knob{position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:#fff;border:3px solid #5b6675;box-shadow:0 2px 4px #0003;z-index:1}
 .stick.on .knob{background:var(--sel-bg);border-color:var(--sel-bg)}
-.stickval{flex:none;font-size:15px;color:var(--mut);font-variant-numeric:tabular-nums}
 .btn{min-height:56px;padding:0 14px;border-radius:var(--r);border:2px solid var(--bd-hi);background:#fff;font-size:17px;font-weight:700}
 .btn.go{border-radius:999px;background:var(--ok);color:#fff;border-color:var(--ok)}
 .btn.dis,.hold.dis,.toggle button.dis{background:#fff !important;color:#6b7380 !important;border-color:var(--bd-hi) !important;animation:none !important}
@@ -203,7 +210,7 @@ input{font:inherit}
       <span><b>▲ 上昇・▼ 下降</b>：押している間だけ動く</span>
       <span><b>まるいスティック</b>：カメラの向き</span>
       <span><b>＋・−</b>：拡大</span>
-      <span class="phoneOnly">体験版です（実機には繋がっていません）</span>
+      <span class="phoneOnly"><b>▲▼</b>：押している間だけ昇降　<b>スティック</b>：向き</span>
     </div>
   </header>
 
@@ -215,6 +222,7 @@ input{font:inherit}
         <div class="osd"><span id="osdP">ピッチ 0°</span><span id="osdY">ヨー 0°</span><span id="osdZ">1.0×</span></div>
         <div class="band" id="band"></div>
         <div class="vtools">
+          <button class="vbtn phoneOnly" data-reset>視点<br>リセット</button>
           <button class="vbtn" id="snapBtn">静止画</button>
           <button class="vbtn on" id="guideBtn">ガイド線</button>
           <div class="zoom"><button class="vbtn" id="zIn">＋</button><button class="vbtn" id="zOut">−</button></div>
@@ -223,7 +231,7 @@ input{font:inherit}
       </div>
       <div class="rcol">
         <div class="card readout">
-          <div class="big"><span class="cap">カメラの高さ（床から）</span><span id="camH">3000<small>mm</small></span></div>
+          <div class="big"><span class="cap">カメラの高さ<span class="fl">（床から）</span></span><span id="camH">3000<small>mm</small></span></div>
           <div class="sub" id="camCeil">天井まで <b>1200 mm</b></div>
         </div>
         <div class="goto">
@@ -241,7 +249,7 @@ input{font:inherit}
           </section>
           <section class="card">
             <h2>カメラの向き</h2>
-            <div class="stickwrap"><div class="stick" id="stick"><div class="knob" id="knob"></div></div><div class="stickval" id="stickVal">ヨー 0.0 °/s　ピッチ 0.0 °/s</div></div>
+            <div class="stickwrap"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
             <button class="btn" id="viewReset">視点リセット</button>
           </section>
         </div>
@@ -313,8 +321,6 @@ input{font:inherit}
       : Math.abs(t - S.h) < 1 ? 'すでに目標の高さです' : null;
     go.classList.toggle('can', !why); go.classList.toggle('next', !why); setDis(go, why);
     setDis($('bottomBtn'), S.auto ? '移動中です' : downWhy());
-    const sv = S.stick || {vy:0, vp:0};
-    $('stickVal').textContent = `ヨー ${sv.vy.toFixed(1)} °/s　ピッチ ${sv.vp.toFixed(1)} °/s`;
     // 着いたら 3 秒だけ帯
     const arrived = !!S.arrivedAt && performance.now() - S.arrivedAt < 3000;
     $('band').textContent = arrived ? '着きました' : '';
@@ -496,7 +502,7 @@ input{font:inherit}
     if (b.id === 'guideBtn') S.guide = !S.guide;
     if (b.id === 'snapBtn'){ $('snapSvg').innerHTML = $('world').outerHTML.replace('id="world"', ''); $('snapshot').classList.add('show'); }
     if (b.id === 'snapClose') $('snapshot').classList.remove('show');
-    if (b.id === 'viewReset') startReset();
+    if (b.id === 'viewReset' || b.dataset.reset !== undefined) startReset();
     if (b.id === 'zIn') S.zoom = Math.min(4, S.zoom + 0.5);
     if (b.id === 'zOut') S.zoom = Math.max(1, S.zoom - 0.5);
     render();
