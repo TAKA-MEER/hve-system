@@ -278,10 +278,10 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | --- | --- | --- | --- |
 | `LIFT_CMD_TIMEOUT_MS` | `lift_decide.h` | 600 | 旧版（先行試作・th-system の実績） |
 | `HEIGHT_STALE_MS` | `lift_decide.h` | 600 | **仮**（旧版） |
-| `LIFT_TOP_MM` | `lift_decide.h` | 1145 | **仮**（2026-10-28 ユーザー決定の 1800 を、2026-12-07 に下端を 655 mm 上げたので改めた。機械の上端に当たったのは表示 1891 mm〈下端を上げる前〉。`WP-MEAS-01` で見直す） |
+| `LIFT_TOP_MM` | `lift_decide.h` | 845 | **仮**（2026-12-11 にハードウェアが変わり、上端をカメラの高さで床から 3300 mm にした〈下端でのカメラ 2455 mm ＋ 845〉。`WP-LIFT-26`。それまでは 2026-10-28 ユーザー決定の 1800 を、2026-12-07 に下端を 655 mm 上げたので改めた 1145。機械の上端に当たったのは表示 1891 mm〈下端を上げる前〉。`WP-MEAS-01` で見直す） |
 | **`LIFT_TOP_DETECT_ENABLED`** | `lift_decide.h` | `true` | 2026-10-28 に `W-1` を閉じて `true`（`5688686`）。**判定にはもう効かず**、`state.top_detect`（`LIFT_TOP_MM` が -1 でないときだけ真）の元になるだけ |
 | **`LIFT_MAX_RUN_PCT`** | `lift_decide.h` | 150 | **仮**（spec #4b。全行程に対する割合 [%]。2026-10-29 に固定の `LIFT_MAX_RUN_MS` 10000 から替えた） |
-| **`LIFT_STROKE_FALLBACK_MM`** | `lift_decide.h` | 1245 | **仮**（2026-12-07 に下端を 655 mm 上げて 1900 から。`LIFT_TOP_MM` が未設定〈-1〉のときに #8 が使う全行程。2026-10-28 に機械の上端に当たった表示 1891 mm） |
+| **`LIFT_STROKE_FALLBACK_MM`** | `lift_decide.h` | 945 | **仮**（2026-12-11 に `LIFT_TOP_MM` ＋ 100 mm とした〈ユーザー決定。`WP-LIFT-26`〉。それまでは 2026-12-07 に下端を 655 mm 上げて 1900 から 1245。`LIFT_TOP_MM` が未設定〈-1〉のときに #8 が使う全行程。2026-10-28 に機械の上端に当たった表示 1891 mm） |
 | `LIFT_DUTY_ABS_MAX_PCT` | `lift_decide.h` | 100 | MD10C（**% ⇔ PWM の換算の基準**。モータ保護の上限ではない） |
 | **`LIFT_DUTY_ABS_MAX_PERMILLE`** | `lift_decide.h` | 1000 | `SpeedLoop` の出力・`motor_set`・`motor_duty_to_pwm` の単位 ‰ の満量（2026-11-19。[DetailedDesign.md](DetailedDesign.md) §4.1.2） |
 | **`PWM_RESOLUTION`** / **`PWM_FREQ_HZ`** | `config.h` | 10 bit / 5000 Hz | 2026-11-19 に 8 bit から（0.1 % 刻みを出すため） |

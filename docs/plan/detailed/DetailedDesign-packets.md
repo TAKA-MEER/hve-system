@@ -133,6 +133,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 23（2026-12-10。動いている間の警告の音。spec [Spec-safety.md](../spec/Spec-safety.md) §6・[-warn.md](DetailedDesign-warn.md)）**: `WP-LIFT-25` だけ。**互換**: 上部モジュールとの取り決めは `state.warn` を足すだけ。動き出しは遅れない。th 側の再生はまだ無いので、実機では `no_reply` が出る。
 
+**段階 24（2026-12-11。ハードウェアが変わり、昇降機の上端をカメラの高さで床から 3300 mm にした。spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b）**: `WP-LIFT-26` だけ。値を変えるだけで、取り決めの形は変えない。下端でのカメラの高さ（2455）は変えない。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -997,6 +999,24 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   4. カメラモジュールの `CAMERA_BASE_MM_DEFAULT` を 1800 に戻す
   5. 偽の昇降部（それぞれ）の既定・上端を 1800 に戻す
   6. 画面（それぞれ）の取れないときの既定を 1800 に戻す
+
+### `WP-LIFT-26` 上端をカメラの高さ 床から 3300 mm にする
+
+- 読む節: spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b、[Spec-open.md](../spec/Spec-open.md) §3 の 2026-12-11 の行。前例は `WP-LIFT-24`（同じ値の置き場）
+- 変える値（すべての置き場で揃える）:
+
+| 値 | 旧 | 新 | 置き場（主なもの。ほかにもあれば揃える） |
+| --- | --- | --- | --- |
+| 上端の閾値 `LIFT_TOP_MM`（仮） | 1145 | **845** | `lift_decide.h`・偽の昇降部 2 つ（`tools/fake_lift_server.py`・`camera/hve_camera/hw/fake_lift.py`）の `LIFT_TOP_MM`・画面 2 つ（`firmware/lift/web/app.js`・`camera/web/app.js`）の高さのゲージの満量 `lift_gauge_full_mm`・`lift_probe` など道具にあれば |
+| 上端が未設定のときの全行程 `LIFT_STROKE_FALLBACK_MM`（仮） | 1245 | **945** | `lift_decide.h` |
+
+- 変えないもの: 下端でのカメラの高さの既定 `camera_base_mm`（2455）
+- 作るもの: 上の値の変更・それに合わせた試験の期待値（**試験の中の 1145・1245 が「上端」「全行程」の意味のときだけ直す**。試験の目標の高さが新しい上端 845 を超えるなら、範囲に入る値に直す）・新しい値を縛る試験（旧の値に戻すと赤）・`lift_core_version` を上げる・-names.md の値（済み）・-protocol.md・-ui-th.md に値があれば・**`docs/使い方.md`**（上端の値と連続駆動の上限の秒数〈845 mm・30 mm/s で約 42 秒〉）
+- 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`.venv/bin/python -m pytest tools/tests`・`.venv38/bin/python -m pytest camera/tests`・`node --test firmware/lift/web/tests/web.test.js`・`node --test camera/web/tests/web.test.js` が通る。次の変異がそれぞれ赤:
+  1. `LIFT_TOP_MM`（ファーム）を 1145 に戻す
+  2. `LIFT_STROKE_FALLBACK_MM` を 1245 に戻す
+  3. 偽の昇降部（それぞれ）の上端を 1145 に戻す
+  4. 画面（それぞれ）のゲージの満量を 1145 に戻す
 
 ### `WP-LIFT-25` 動いている間の警告の音
 
