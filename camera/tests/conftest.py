@@ -43,3 +43,14 @@ def mark():
         return row_len, col_len, row_start + row_len / 2, col_start + col_len / 2
 
     return measure
+
+
+@pytest.fixture(autouse=True)
+def _ceiling_waiver_off(monkeypatch):
+    """台帳 `W-3`（天井の距離計の故障中の差し込み）を既定で切り、天井の試験を本来の挙動で縛り続ける。
+
+    差し込みそのものは `test_ceiling_waiver.py` で確かめる。W-3 を閉じたらこの道具も消す。
+    """
+    from hve_camera import control
+
+    monkeypatch.setattr(control, "CEILING_WAIVER_ACTIVE", False)

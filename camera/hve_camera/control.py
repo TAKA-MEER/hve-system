@@ -66,6 +66,13 @@ _LIFT_SILENT_REASONS = ("CMD_STOP", "NONE")
 #: 昇降部の天井の理由のうち「止める理由でない」もの（反射なし。上昇を許す）。
 _LIFT_CEILING_OK_REASONS = ("NONE", "OUT_OF_RANGE")
 
+# WAIVER(demo): W-3 天井の距離計（SRF02）の故障中、昇降部へは距離上限を超える測定値を送る
+#: 真のあいだ、`_ceiling_triple` は実の読み値を見ずに `("MEASURED", CEILING_WAIVER_MM, 0)` を返す。
+#: 台帳 `docs/plan/EXCEPTION-LEDGER.md` `W-3`。距離計を直したら偽に戻す（ブロックごと消す）。
+CEILING_WAIVER_ACTIVE = True
+#: 差し込む距離。天井の閾値の上限（昇降部 `CEILING_MARGIN_MM_MAX` 3000）と SRF02 の測定上限を超える値。
+CEILING_WAIVER_MM = 6000
+
 
 def clamp_zoom(level: Any, params: Mapping[str, Any]) -> float:
     """倍率を 1〜`zoom_max` に丸め、`zoom_step` の倍数にそろえる（protocol §2.1）。
@@ -546,6 +553,8 @@ class ControlLoop:
         （protocol §5 の 4 状態の直し方と同じ。昇降部は `age_ms` も見るが、`READ_ERROR` なら
         古さの扱いを待たずに止める。天井が止まって古くなったとき「十分遠い」を送り続けない）。
         """
+        if CEILING_WAIVER_ACTIVE:  # 台帳 W-3（上の定数を見よ）
+            return "MEASURED", CEILING_WAIVER_MM, 0
         reading = self._ceiling
         if reading is None or reading.at_ms is None:
             return "READ_ERROR", None, 0
