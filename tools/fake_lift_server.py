@@ -77,7 +77,7 @@ CAMERA_BASE_MM_MIN = 0
 CAMERA_BASE_MM_MAX = 5000
 CEILING_STALE_MS = 600  # 仮
 LIFT_MAX_RUN_PCT = 150  # 仮（連続駆動の上限 = 全行程の何 % か。spec #4b）
-LIFT_TOP_MM = 1145  # 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
+LIFT_TOP_MM = 845  # 2026-12-11 に 1145 から。 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
 LIFT_DUTY_ABS_MAX_PCT = 100
 LIFT_SPEED_ABS_MAX_MM_S = 255  # 設定の検証の上限・命令の丸め（spec Spec-ui §2）
 LIFT_STALL_MS = 500  # 仮（spec #4d。動き出しの遅れより長く）

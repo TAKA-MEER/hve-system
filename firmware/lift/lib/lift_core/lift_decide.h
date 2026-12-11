@@ -17,11 +17,11 @@ enum class LiftDir : uint8_t {
 // 判定に使う定数（DetailedDesign-names.md §5.1）
 constexpr uint32_t LIFT_CMD_TIMEOUT_MS = 600;  // 持ち主の hold が途絶えたら止まるまでの時間
 constexpr uint32_t HEIGHT_STALE_MS = 600;      // 高さを「読めない」とみなすまでの時間（仮値）
-constexpr int LIFT_TOP_MM = 1145;              // 上端の閾値 [mm]（仮。2026-12-07 に下端を 655 mm 上げて 1800 から。-1 にすると未設定: 判定 #6 をしない・#2a）
+constexpr int LIFT_TOP_MM = 845;               // 上端の閾値 [mm]（仮。2026-12-11 にカメラの高さで床から 3300 mm〈下端 2455 ＋ 845〉にして 1145 から。-1 にすると未設定: 判定 #6 をしない・#2a）
 // 上端の検知の有効（W-1 は 2026-10-28 に解いた）。state.top_detect の元で、判定 #4・#6 は常に行う
 constexpr bool LIFT_TOP_DETECT_ENABLED = true;
 constexpr int LIFT_MAX_RUN_PCT = 150;           // 連続駆動の上限 = 全行程の何 % を進んだとみなしたら止めるか [%]（仮。#4b）
-constexpr int LIFT_STROKE_FALLBACK_MM = 1245;   // LIFT_TOP_MM が未設定（-1）のとき #8 が使う全行程 [mm]（仮。機械の上端の表示 1891 mm から 2026-12-07 に下端を上げた 655 mm を引いた）
+constexpr int LIFT_STROKE_FALLBACK_MM = 945;    // LIFT_TOP_MM が未設定（-1）のとき #8 が使う全行程 [mm]（仮。2026-12-11 に上端の閾値 845 ＋ 100 mm にして 1245 から）
 constexpr int LIFT_DUTY_ABS_MAX_PCT = 100;      // デューティの絶対上限 [%]。% ⇔ PWM の換算の基準（モータ保護の上限ではない）
 constexpr int LIFT_DUTY_ABS_MAX_PERMILLE = 1000;  // デューティの絶対上限 [‰]。SpeedLoop の出力・motor_set・motor_duty_to_pwm の単位（DetailedDesign.md §4.1.2）
 constexpr int LIFT_MOTOR_MAX_PCT_DEFAULT = 50;  // モータへの出力の上限の既定値 [%]（定格 12 V ÷ 電源 24 V。Spec-ui §2.1）

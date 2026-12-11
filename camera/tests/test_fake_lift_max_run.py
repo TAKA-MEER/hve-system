@@ -1,7 +1,7 @@
 """偽の昇降部（`FakeLift`）の連続駆動の上限（spec #4b・`MAX_RUN`）。
 
 上限は「全行程の 150 %」を**目標の速さ**で進んだとみなした距離で数える。固定の時間ではない。
-全行程は上端 `LIFT_TOP_MM`（2026-12-07 に下端を 655 mm 上げて 1145 mm）。
+全行程は上端 `LIFT_TOP_MM`（2026-12-11 にカメラの高さで床から 3300 mm にして 845 mm）。
 数え方の試験は上端の値に依らないよう、全行程を 1800 mm にして確かめる（30 mm/s なら 90 秒）。
 """
 
@@ -33,12 +33,12 @@ def top_1800(monkeypatch):
 
 
 async def test_top_is_the_raised_bottom_value() -> None:
-    """上端 1145 mm で、30 mm/s なら 1 717 500 µm を超える 57 300 ms 付近で止まる。"""
-    assert fake_lift.LIFT_TOP_MM == 1145
+    """上端 845 mm で、30 mm/s なら 1 267 500 µm を超える 42 300 ms 付近で止まる。"""
+    assert fake_lift.LIFT_TOP_MM == 845
     clock = ManualClock(1000.0)
     lift = FakeLift(clock)
-    assert await _drive(lift, clock, 1000 + 57000, 30) == "NONE"
-    assert await _drive(lift, clock, 1000 + 57600, 30) == "MAX_RUN"
+    assert await _drive(lift, clock, 1000 + 42000, 30) == "NONE"
+    assert await _drive(lift, clock, 1000 + 42600, 30) == "MAX_RUN"
 
 
 @pytest.mark.usefixtures("top_1800")

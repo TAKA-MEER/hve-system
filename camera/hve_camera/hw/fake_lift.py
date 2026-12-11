@@ -20,7 +20,7 @@ from hve_camera.lift_link import LiftPort
 
 #: 昇降部の定数（`lift_core` と同じ値。**偽物でしか使わない。**本物はファームウェア側にある）
 LIFT_CMD_TIMEOUT_MS = 600
-LIFT_TOP_MM = 1145  # 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
+LIFT_TOP_MM = 845  # 2026-12-11 に 1145 から。 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
 LIFT_MAX_RUN_PCT = 150  # 連続駆動の上限 = 全行程の何 % か（lift_core の LIFT_MAX_RUN_PCT と同じ）
 LIFT_SPEED_ABS_MAX_MM_S = 255
 LIFT_STATE_PERIOD_MS = 100

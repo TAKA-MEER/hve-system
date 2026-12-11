@@ -290,12 +290,12 @@ test('11 下端へで下端に着いて、下降の送り続けをやめる', as
 
 /* --- 12. 途中で停止 ----------------------------------------------------------- */
 test('12 途中で「停止」を押すと release で止まる', async (browser) => {
-  await postFake({height_mm: 800, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  await postFake({height_mm: 500, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
   const tap = await tapUiMessages(browser);
   const watcher = observeModule();
   await watcher.opened;
   try {
-    await tap.page.fill('#gotoTarget', '3455');  // 2455 ＋ 1000（800 より上・上端 1145 より下）
+    await tap.page.fill('#gotoTarget', '3255');  // 2455 ＋ 800（500 より上・上端 845 より下）
     await tap.page.click('#gotoGo');
     await watcher.waitFor((s) => s.goto && s.goto.status === 'MOVING' && s.dir === 'up', 2000, '移動する');
     await tap.page.click('#gotoStop');

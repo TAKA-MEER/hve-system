@@ -1347,11 +1347,11 @@ void test_glitch_during_climb_does_not_reset_height() {
   EncoderRig rig;
   rig.land_and_leave();
   // 高いところまで上がった状態にする（上端 LIFT_TOP_MM の手前。連続駆動の上限があるので、数だけ進めておく）
-  rig.hal.set_count(700 * 1000 / LIFT_UM_PER_COUNT);
+  rig.hal.set_count(400 * 1000 / LIFT_UM_PER_COUNT);
   rig.hal.poll(rig.t);
   rig.run_to(rig.t + 1000, 38);
   TEST_ASSERT_TRUE(rig.last.height_ok);
-  TEST_ASSERT_TRUE(rig.last.height_mm > 700);
+  TEST_ASSERT_TRUE(rig.last.height_mm > 400);
   TEST_ASSERT_TRUE(rig.last.height_mm < LIFT_TOP_MM - 300);
   // 上昇中に 1 回だけ「押された」と読めた
   rig.hal.set_raw_pressed(true);
@@ -1361,7 +1361,7 @@ void test_glitch_during_climb_does_not_reset_height() {
   rig.hal.set_raw_pressed(false);
   rig.run_to(rig.t + 300, 38);
   TEST_ASSERT_TRUE(rig.last.height_ok);
-  TEST_ASSERT_TRUE(rig.last.height_mm > 700);  // 0 に戻らない
+  TEST_ASSERT_TRUE(rig.last.height_mm > 400);  // 0 に戻らない
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   assert_reason(StopReason::NONE, rig.last);
 }
@@ -2518,7 +2518,7 @@ void test_goto_goes_up_when_below_and_down_when_above() {
   assert_reason(StopReason::NONE, up);
   assert_goto(GotoStatus::MOVING, StopReason::NONE, up);
 
-  GotoRig high(900);
+  GotoRig high(800);
   const LiftState down = high.fk_goto(1, 500);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(LiftDir::DOWN), static_cast<int>(high.hal.motor_dir()));
   TEST_ASSERT_TRUE(high.hal.motor_moving());
@@ -2558,7 +2558,7 @@ void test_goto_same_press_after_arrival_does_not_move_or_own() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(GotoStatus::ARRIVED),
                         static_cast<int>(rig.last.goto_info.status));
   for (int i = 0; i < 5; ++i) {
-    const LiftState state = rig.fk_goto(21, 900);  // fk が送り続けた同じ press の goto
+    const LiftState state = rig.fk_goto(21, 800);  // fk が送り続けた同じ press の goto
     TEST_ASSERT_FALSE(rig.hal.motor_moving());
     TEST_ASSERT_FALSE(state.has_owner);
     assert_reason(StopReason::ARRIVED, state);
@@ -2566,11 +2566,11 @@ void test_goto_same_press_after_arrival_does_not_move_or_own() {
     TEST_ASSERT_EQUAL_INT(600, state.goto_info.target_mm);
   }
   // 新しい press なら次の移動を始める
-  const LiftState next = rig.fk_goto(22, 900);
+  const LiftState next = rig.fk_goto(22, 800);
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   TEST_ASSERT_TRUE(next.has_owner);
   assert_goto(GotoStatus::MOVING, StopReason::NONE, next);
-  TEST_ASSERT_EQUAL_INT(900, next.goto_info.target_mm);
+  TEST_ASSERT_EQUAL_INT(800, next.goto_info.target_mm);
   TEST_ASSERT_EQUAL_INT(22, next.goto_info.press);
 }
 
@@ -2631,7 +2631,7 @@ void test_goto_is_refused_while_height_is_unknown() {
 
 // 動いている途中に高さが読めなくなったら止まる（下降の goto も止める）
 void test_goto_stops_when_height_becomes_unreadable() {
-  GotoRig rig(900);
+  GotoRig rig(800);
   rig.fk_goto(1, 500);
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   rig.physics();
@@ -2670,7 +2670,7 @@ void test_goto_target_out_of_range_is_refused() {
 void test_goto_preempted_by_other_module_ui_and_button() {
   for (int who = 0; who < 3; ++who) {
     GotoRig rig(500);
-    rig.fk_goto(1, 900);
+    rig.fk_goto(1, 800);
     TEST_ASSERT_TRUE(rig.hal.motor_moving());
     rig.physics();
     if (who == 0) {
@@ -2695,7 +2695,7 @@ void test_goto_preempted_by_other_module_ui_and_button() {
 // goto が別の goto に取って代わられた: 新しい goto が state.goto に載る
 void test_goto_preempted_by_another_goto() {
   GotoRig rig(500);
-  rig.fk_goto(1, 900);
+  rig.fk_goto(1, 800);
   rig.physics();
   rig.ctrl.on_goto(module(2), goto_msg(7, 300, 30), rig.t);
   const LiftState state = rig.ctrl.step(rig.t);
@@ -2710,11 +2710,11 @@ void test_goto_preempted_by_another_goto() {
 // 取って代わられたあと、古い goto の押し続けは動かさない・書き換えない
 void test_goto_after_preemption_old_press_is_ignored() {
   GotoRig rig(500);
-  rig.fk_goto(1, 900);
+  rig.fk_goto(1, 800);
   rig.physics();
   rig.ctrl.on_hold(module(2), up_hold(1, 30, rig.t), rig.t);
   rig.ctrl.step(rig.t);
-  const LiftState state = rig.fk_goto(1, 900);  // fk の古い press の押し続け
+  const LiftState state = rig.fk_goto(1, 800);  // fk の古い press の押し続け
   assert_goto(GotoStatus::NOT_ARRIVED, StopReason::PREEMPTED, state);
   TEST_ASSERT_EQUAL_STRING("hve-cam", state.owner_name);
 }
@@ -2723,14 +2723,14 @@ void test_goto_after_preemption_old_press_is_ignored() {
 void test_goto_climb_stops_at_camera_ceiling() {
   GotoRig rig(500);
   rig.ceiling_mm = 300;
-  const LiftState near = rig.fk_goto(1, 900);
+  const LiftState near = rig.fk_goto(1, 800);
   assert_reason(StopReason::CEILING_NEAR, near);
   assert_goto(GotoStatus::NOT_ARRIVED, StopReason::CEILING_NEAR, near);
   TEST_ASSERT_FALSE(rig.hal.motor_moving());
   TEST_ASSERT_EQUAL_STRING("hve-cam", near.ceiling_from);
   // 天井が離れたら続きを動く（持ち主のまま。status は MOVING に戻る）
   rig.ceiling_mm = 1450;
-  const LiftState clear = rig.fk_goto(1, 900);
+  const LiftState clear = rig.fk_goto(1, 800);
   assert_reason(StopReason::NONE, clear);
   assert_goto(GotoStatus::MOVING, StopReason::NONE, clear);
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
@@ -2738,7 +2738,7 @@ void test_goto_climb_stops_at_camera_ceiling() {
 
 // 下降の goto には天井は要らない
 void test_goto_descent_ignores_camera_ceiling() {
-  GotoRig rig(900);
+  GotoRig rig(800);
   rig.ceiling_mm = 300;
   const LiftState state = rig.fk_goto(1, 500);
   assert_reason(StopReason::NONE, state);
@@ -2748,12 +2748,12 @@ void test_goto_descent_ignores_camera_ceiling() {
 // 天井の値が古くなったら（カメラモジュールが黙った）上昇の goto は止まる
 void test_goto_climb_stops_when_camera_ceiling_goes_stale() {
   GotoRig rig(500);
-  rig.fk_goto(1, 900);
+  rig.fk_goto(1, 800);
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   for (int i = 0; i < 8; ++i) {  // ceiling を送らずに進める
     rig.t += 100;
     rig.hal.set_height(500, true, rig.t);
-    rig.ctrl.on_goto(module(3), goto_msg(1, 900), rig.t);
+    rig.ctrl.on_goto(module(3), goto_msg(1, 800), rig.t);
     rig.last = rig.ctrl.step(rig.t);
   }
   assert_reason(StopReason::CEILING_STALE, rig.last);
@@ -2764,7 +2764,7 @@ void test_goto_climb_stops_when_camera_ceiling_goes_stale() {
 // 変異 6: goto が途切れたら LIFT_CMD_TIMEOUT_MS で止まる
 void test_goto_stops_when_goto_stops_arriving() {
   GotoRig rig(500);
-  rig.fk_goto(1, 1000);  // 上端 LIFT_TOP_MM（1145）より下
+  rig.fk_goto(1, 800);  // 上端 LIFT_TOP_MM（845）より下
   const uint32_t last_goto_at = rig.t;
   TEST_ASSERT_TRUE(rig.hal.motor_moving());
   // ちょうど LIFT_CMD_TIMEOUT_MS ではまだ動く
@@ -2791,7 +2791,7 @@ void test_goto_stops_when_goto_stops_arriving() {
 
 void test_goto_release_and_close_end_the_goto() {
   GotoRig rel(500);
-  rel.fk_goto(1, 900);
+  rel.fk_goto(1, 800);
   rel.ctrl.on_release(module(3), 1);
   const LiftState released = rel.ctrl.step(rel.t);
   assert_reason(StopReason::CMD_STOP, released);
@@ -2799,7 +2799,7 @@ void test_goto_release_and_close_end_the_goto() {
   TEST_ASSERT_FALSE(rel.hal.motor_moving());
 
   GotoRig closed(500);
-  closed.fk_goto(1, 900);
+  closed.fk_goto(1, 800);
   closed.ctrl.on_close(3);
   const LiftState gone = closed.ctrl.step(closed.t);
   assert_reason(StopReason::OWNER_GONE, gone);
@@ -2810,7 +2810,7 @@ void test_goto_release_and_close_end_the_goto() {
 // 同じ持ち主が goto から hold に替えた
 void test_goto_replaced_by_hold_of_same_owner() {
   GotoRig rig(500);
-  rig.fk_goto(1, 900);
+  rig.fk_goto(1, 800);
   rig.physics();
   rig.ctrl.on_hold(module(3), fk_up(1), rig.t);
   const LiftState state = rig.ctrl.step(rig.t);
@@ -2825,10 +2825,10 @@ void test_goto_by_press_and_target_follow_the_sender() {
   TEST_ASSERT_EQUAL_STRING("hve-cam", cam.goto_info.by);
   TEST_ASSERT_EQUAL_INT(7, cam.goto_info.press);
   TEST_ASSERT_EQUAL_INT(800, cam.goto_info.target_mm);
-  const LiftState fk = rig.fk_goto(3, 1100);
+  const LiftState fk = rig.fk_goto(3, 750);
   TEST_ASSERT_EQUAL_STRING("fk", fk.goto_info.by);
   TEST_ASSERT_EQUAL_INT(3, fk.goto_info.press);
-  TEST_ASSERT_EQUAL_INT(1100, fk.goto_info.target_mm);
+  TEST_ASSERT_EQUAL_INT(750, fk.goto_info.target_mm);
   // 名前の無い接続は anon-<接続番号>
   GotoRig anon(500);
   anon.ctrl.on_hello(module(8), HelloMsg());
@@ -2856,7 +2856,7 @@ void test_goto_from_observer_is_dropped() {
   GotoRig rig(500);
   rig.ctrl.on_hello(module(6), hello_as("watch", false, ModuleRole::OBSERVE, ModuleOperator::AUTO));
   rig.physics();
-  rig.ctrl.on_goto(module(6), goto_msg(1, 900), rig.t);
+  rig.ctrl.on_goto(module(6), goto_msg(1, 800), rig.t);
   const LiftState state = rig.ctrl.step(rig.t);
   TEST_ASSERT_FALSE(state.goto_info.present);
   TEST_ASSERT_FALSE(state.has_owner);
@@ -2873,7 +2873,7 @@ void test_goto_stops_when_encoder_does_not_move() {
   for (uint32_t t = 0; t <= 2000; t += 100) {
     hal.set_height(500, true, t);  // 高さもエンコーダも動かない
     ctrl.on_ceiling(module(2), measured(1450, t));
-    ctrl.on_goto(module(3), goto_msg(1, 900), t);
+    ctrl.on_goto(module(3), goto_msg(1, 800), t);
     state = ctrl.step(t);
   }
   assert_reason(StopReason::ENCODER_STALL, state);

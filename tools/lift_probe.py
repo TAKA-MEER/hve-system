@@ -57,7 +57,7 @@ lift_probe_fw = "probe-0.3.0"
 lift_probe_role = "control"
 lift_probe_operator = "human"
 # `goto` の目標の高さの既定 [mm] と `]` / `[` で 1 回に変える量
-lift_probe_goto_mm = 1000
+lift_probe_goto_mm = 600
 lift_probe_goto_step_mm = 100
 # `busy_label` の長さの上限（UTF-8 のバイト数。protocol-modules §1.1）
 lift_probe_busy_label_max_bytes = 48

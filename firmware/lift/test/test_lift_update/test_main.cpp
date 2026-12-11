@@ -30,7 +30,7 @@ HoldMsg up_hold(int press, int speed = 40) {
   return hold;
 }
 
-GotoMsg goto_msg(int press, int target_mm = 1000, int speed = 40) {
+GotoMsg goto_msg(int press, int target_mm = 800, int speed = 40) {
   GotoMsg go;
   go.press = press;
   go.target_mm = target_mm;

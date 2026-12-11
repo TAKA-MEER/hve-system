@@ -51,11 +51,11 @@ class Rig:
 
 
 async def _arrive(rig: Rig) -> Any:
-    """高さ 1000・目標 1030 で着かせる（制御側が着いたのを受け取るまで回す。上端 1145 より下）"""
-    rig.lift.set_height_mm(1000)
-    rig.loop.lift_goto("g1", "target", 1030, 30)
+    """高さ 700・目標 730 で着かせる（制御側が着いたのを受け取るまで回す。上端 845 より下）"""
+    rig.lift.set_height_mm(700)
+    rig.loop.lift_goto("g1", "target", 730, 30)
     for _ in range(12):
-        rig.loop.lift_goto("g1", "target", 1030, 30)
+        rig.loop.lift_goto("g1", "target", 730, 30)
         await rig.step()
         if rig.loop.build_state(1)["lift_goto"]["status"] == "ARRIVED":
             return rig.loop.build_state(1)
@@ -101,7 +101,7 @@ async def test_finished_id_is_not_resent() -> None:
     state = rig.loop.build_state(1)  # 昇降部の着いた `state` を受けて終わらせる
     assert state["lift_goto"]["status"] == "ARRIVED", state["lift_goto"]
     count = len(rig.lift.goto_history)
-    rig.loop.lift_goto("g1", "target", 1030, 30)
+    rig.loop.lift_goto("g1", "target", 730, 30)
     await rig.step()
     assert len(rig.lift.goto_history) == count, "終わった id を送っている"
     assert rig.loop.build_state(1)["lift_goto"]["status"] == "ARRIVED"
@@ -112,16 +112,16 @@ async def test_timeout_finishes_goto() -> None:
     rig = Rig()
     await rig.prime()
     rig.lift.set_height_mm(500)
-    rig.loop.lift_goto("g1", "target", 990, 30)
+    rig.loop.lift_goto("g1", "target", 790, 30)
     await rig.step()
     count = len(rig.lift.goto_history)
     rig.clock.advance(500)  # hold_timeout_ms(400) を超える
     await rig.loop.step()
     rig.lift._step(rig.clock())  # noqa: SLF001
     state = rig.loop.build_state(1)
-    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 990,
+    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 790,
                                   "status": "NOT_ARRIVED", "reason": "CMD_STOP"}, state["lift_goto"]
-    rig.loop.lift_goto("g1", "target", 990, 30)  # 同じ id が届く（再開してはいけない）
+    rig.loop.lift_goto("g1", "target", 790, 30)  # 同じ id が届く（再開してはいけない）
     await rig.step()
     assert len(rig.lift.goto_history) == count
 
@@ -149,11 +149,11 @@ async def test_other_screen_hold_marks_preempted() -> None:
     rig = Rig()
     await rig.prime()
     rig.lift.set_height_mm(500)
-    rig.loop.lift_goto("g1", "target", 990, 30)
+    rig.loop.lift_goto("g1", "target", 790, 30)
     await rig.step()
     rig.loop.hold("lift_down", 30, owner=object())
     state = await rig.step()
-    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 990,
+    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 790,
                                   "status": "NOT_ARRIVED", "reason": "PREEMPTED"}, state["lift_goto"]
     count = len(rig.lift.goto_history)
     await rig.step()
@@ -169,22 +169,22 @@ async def test_link_loss_finishes_and_no_resume_on_reconnect() -> None:
     rig = Rig()
     await rig.prime()
     rig.lift.set_height_mm(500)
-    rig.loop.lift_goto("g1", "target", 990, 30)
+    rig.loop.lift_goto("g1", "target", 790, 30)
     await rig.step()  # 状態は新鮮なまま（古くしない）
     count = len(rig.lift.goto_history)
     rig.lift.simulate_reconnect()  # state は送り続けているのに、接続だけ切り替わる
-    rig.loop.lift_goto("g1", "target", 990, 30)
+    rig.loop.lift_goto("g1", "target", 790, 30)
     state = await rig.step()
-    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 990,
+    assert state["lift_goto"] == {"id": "g1", "mode": "target", "target_mm": 790,
                                   "status": "NOT_ARRIVED", "reason": "LINK_LOST"}, state["lift_goto"]
     assert len(rig.lift.goto_history) == count, "繋ぎ直したのに前の id の goto を送った"
     # 繋ぎ直したあとも同じ id が届いても送らない
-    rig.loop.lift_goto("g1", "target", 990, 30)
+    rig.loop.lift_goto("g1", "target", 790, 30)
     await rig.step()
     assert len(rig.lift.goto_history) == count
     # 新しい id は送ってよい（繋ぎ直し自体は新しい命令を禁じない。新しい `press` で来る）
     prev_press = rig.lift.goto_history[-1]["press"]
-    rig.loop.lift_goto("g2", "target", 990, 30)
+    rig.loop.lift_goto("g2", "target", 790, 30)
     await rig.step()
     assert len(rig.lift.goto_history) == count + 1
     assert rig.lift.goto_history[-1]["press"] != prev_press

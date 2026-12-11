@@ -925,13 +925,13 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
 
 /* --- 19. 目標の高さへで着いて送るのをやめる ---------------------------------- */
 test('19 「目標の高さへ」で昇降部が目標に着いて送るのをやめる（床からの値で送る）', async (browser) => {
-  await allowUp(1000); // 床からは 3455（既定の下端 2455）
+  await allowUp(700); // 床からは 3155（既定の下端 2455）
   const stopCeiling = keepCeiling();
   const {page, cleanup} = await openScreen(browser);
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '3485'); // 床から 3485 = 下端から 1030
+    await page.fill('#gotoTarget', '3185'); // 床から 3185 = 下端から 730（上端 845 より下）
     await page.click('#gotoGo');
     const arrived = await watcher.waitFor(
       (s) => s.lift_goto && s.lift_goto.status === 'ARRIVED', 15000, '目標に着く');
@@ -970,13 +970,13 @@ test('20 「下端へ」で下端に着いてやめる', async (browser) => {
 
 /* --- 21. 途中で別の画面が hold して取って代わる -------------------------------- */
 test('21 途中で別の画面が hold すると前の lift_goto は PREEMPTED になる', async (browser) => {
-  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 800, bottom: false});
+  await postFake({ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 500, bottom: false});
   const stopCeiling = keepCeiling();
   const {page, cleanup} = await openScreen(browser);
   const watcher = observe();
   await watcher.opened;
   try {
-    await page.fill('#gotoTarget', '3455'); // 床から 3455 = 下端から 1000（上昇。上端 1145 より下）
+    await page.fill('#gotoTarget', '3255'); // 床から 3255 = 下端から 800（上昇。上端 845 より下）
     await page.click('#gotoGo');
     await watcher.waitFor((s) => s.lift_goto && s.lift_goto.status === 'MOVING', 5000, 'goto 開始');
     // 別の画面が上昇の hold を押す

@@ -36,7 +36,7 @@ def test_initial_state_is_stopped_with_near_ceiling():
     """起動直後は止まっていて、天井は近すぎ（上昇しない側）のこと。"""
     state = initial_state()
     assert state == {"dir": "stop", "speed_mm_s": 40, "press": 0, "ceiling_near": True,
-                     "goto_mm": 1000}
+                     "goto_mm": 600}
 
 
 # --- キーの解釈 ---------------------------------------------------------
@@ -159,11 +159,11 @@ def test_goto_message_and_press():
     assert state["press"] == 1 and state["dir"] == "goto"
     assert apply_action(state, "goto")["press"] == 1  # 続けても増えない
     goto = lift_probe.build_goto(state)
-    assert goto["t"] == "goto" and goto["press"] == 1 and goto["target_mm"] == 1000
+    assert goto["t"] == "goto" and goto["press"] == 1 and goto["target_mm"] == 600
     assert goto["speed"] == 40 and goto["ceiling"]["status"] == "TOO_NEAR"
     assert lift_probe.command_message(state)["t"] == "goto"
     moved = apply_action(apply_action(state, "goto_up"), "goto_up")
-    assert moved["goto_mm"] == 1200 and moved["press"] == 1
+    assert moved["goto_mm"] == 800 and moved["press"] == 1
     assert apply_action(moved, "up")["press"] == 2  # goto から up は押し直し
     assert apply_action(initial_state(goto_mm=50), "goto_down")["goto_mm"] == 0
 

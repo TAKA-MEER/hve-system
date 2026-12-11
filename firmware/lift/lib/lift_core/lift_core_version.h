@@ -3,5 +3,5 @@
 #pragma once
 
 inline const char* lift_core_version() {
-  return "0.13.0";
+  return "0.14.0";
 }

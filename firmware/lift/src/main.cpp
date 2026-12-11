@@ -59,7 +59,7 @@ AsyncWebSocket ws_module(LIFT_WS_MODULE_PATH);
 
 LiftEsp32Hal hal;
 
-// 上端の閾値は LIFT_TOP_MM（names.md §5.1。1145 mm。-1 に戻すと未設定になり、
+// 上端の閾値は LIFT_TOP_MM（names.md §5.1。845 mm。-1 に戻すと未設定になり、
 // 上端で止めない）
 LiftController controller(&hal, LIFT_TOP_MM);
 

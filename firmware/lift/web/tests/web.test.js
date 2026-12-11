@@ -397,9 +397,9 @@ test('床からの高さは camera_base_mm を足す（§4）。読めなけれ�
 test('目標の入力（床から mm）→ target_mm は camera_base_mm を引く（§4）', () => {
   assert.equal(app.targetFromFloor('2400', 1800), 600);
   assert.equal(app.targetFromFloor('1800', 1800), 0); // 下端
-  assert.equal(app.targetFromFloor('2945', 1800), 1145); // 上端（1145。2026-12-07 に下端を 655 mm 上げて 1800 から）
+  assert.equal(app.targetFromFloor('2645', 1800), 845); // 上端（845。2026-12-11 にカメラの高さで床から 3300 mm にして 1145 から）
   assert.equal(app.targetFromFloor('1799', 1800), null);
-  assert.equal(app.targetFromFloor('2946', 1800), null);
+  assert.equal(app.targetFromFloor('2646', 1800), null);
   assert.equal(app.targetFromFloor('', 1800), null);
   assert.equal(app.targetFromFloor('abc', 1800), null);
 });
@@ -475,13 +475,13 @@ test('測った速さの表示は #height の下の小さい文字', () => {
 test('camera_base_mm が 0 のとき既定に化けない（0 は正しい値）', () => {
   assert.equal(app.targetFromFloor('500', 0), 500);
   assert.equal(app.targetFromFloor('0', 0), 0);
-  assert.equal(app.targetFromFloor('1145', 0), 1145);
-  // トグルの範囲は 0〜1145（上端）
+  assert.equal(app.targetFromFloor('845', 0), 845);
+  // トグルの範囲は 0〜845（上端）
   const t = app.toggleState('500', 0, 100, true, false);
   assert.equal(t.goCan, true);
   const out = app.toggleState('2000', 0, 100, true, false);
   assert.equal(out.goCan, false);
-  assert.match(out.goWhy, /目標は 0〜1145 mm/);
+  assert.match(out.goWhy, /目標は 0〜845 mm/);
   // 有限でないときだけ既定（2455。2026-12-07 に 1800 から）
   assert.equal(app.targetFromFloor('2955', null), 500);
   assert.equal(app.targetFromFloor('2955', 'x'), 500);
