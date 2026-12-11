@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import pytest
+import asyncio
 import gc
+import threading
+import time
 from typing import Any
 
 from hve_camera.lift_link import LiftLink
@@ -198,7 +201,7 @@ async def test_silent_peer_is_dropped_and_reconnected_with_hello() -> None:
     clock = ManualClock()
     esp32 = FakeEsp32(clock)
     url = await esp32.start()
-    lift = LiftLink(url, clock, state_timeout_ms=300)
+    lift = LiftLink(url, clock, reconnect_timeout_ms=300)
     try:
         await lift.start()
         await wait_until(lambda: len(esp32.hello_history) >= 1)
@@ -218,6 +221,94 @@ async def test_silent_peer_is_dropped_and_reconnected_with_hello() -> None:
         await esp32.stop()
 
 
+def _start_esp32_in_thread(clock: Any) -> tuple[FakeEsp32, str, Any]:
+    """偽の昇降部を**別のスレッドのイベントループ**で立てる。
+
+    `LiftLink` のループを止めても、偽の昇降部は `state` を送り続ける（ソケットに溜まる）。
+    戻り値の 3 つ目を呼ぶと止める。"""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    esp32 = FakeEsp32(clock)
+    url = asyncio.run_coroutine_threadsafe(esp32.start(), loop).result(5)
+
+    def stop() -> None:
+        asyncio.run_coroutine_threadsafe(esp32.stop(), loop).result(5)
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(5)
+
+    return esp32, url, stop
+
+
+async def test_states_queued_while_the_loop_was_busy_are_read_before_reconnecting() -> None:
+    """処理が遅れて回ってきても、溜まっている `state` を先に読み、繋ぎ直さない。
+
+    実機 2026-12-11: カメラモジュールのループが詰まると、`state` が届いて溜まっていても
+    「届かない」と判断して繋ぎ直していた（起動から約 40 分で 507 回、1 回 1〜3 秒途切れる）。
+    **期限を過ぎたら読まずに時間切れにする（直す前の形）と赤になる。**
+    """
+    clock = ManualClock()
+    esp32, url, stop_esp32 = _start_esp32_in_thread(clock)
+    lift = LiftLink(url, clock, reconnect_timeout_ms=300)
+    try:
+        await lift.start()
+        await wait_until(lambda: len(esp32.hello_history) >= 1)
+        await wait_until(lambda: lift.latest_state() is not None)
+        # 受けたばかりの時点から、期限（300 ms）を越えてループを止める。
+        # その間も偽の昇降部は 50 ms ごとに送り続ける（ソケットに溜まる）
+        before = len(esp32.state_history)
+        time.sleep(0.6)
+        assert len(esp32.state_history) > before + 5, "止めている間も state は届いている"
+        # 繋ぎ直すなら閉じる（最大 1 s）＋待ち（0.5 s）のあとに hello が来る。それより長く見る
+        await asyncio.sleep(2.5)
+        assert len(esp32.hello_history) == 1, "溜まっている state を読まずに繋ぎ直した"
+        assert lift.link_epoch() == 1
+    finally:
+        await lift.close()
+        stop_esp32()
+
+
+async def test_each_state_extends_the_reconnect_deadline() -> None:
+    """`state` が届くたびに繋ぎ直しの期限が延びる。期限（300 ms）より短い間隔（200 ms）で
+    届き続ける限り、繋ぎ直さない。**受けても期限を延ばさないと赤になる。**"""
+    clock = ManualClock()
+    esp32 = FakeEsp32(clock, state_period_ms=200)
+    url = await esp32.start()
+    lift = LiftLink(url, clock, reconnect_timeout_ms=300)
+    try:
+        await lift.start()
+        await wait_until(lambda: len(esp32.hello_history) >= 1)
+        await asyncio.sleep(2.5)
+        assert len(esp32.hello_history) == 1
+        assert lift.link_epoch() == 1
+    finally:
+        await lift.close()
+        await esp32.stop()
+
+
+async def test_short_silence_does_not_reconnect() -> None:
+    """`state` が「値を使わない」時間（600 ms）より長く途絶えても、繋ぎ直しの時間より
+    短ければ繋ぎ直さない（無線が 0.4〜1 秒止まるたびに繋ぎ直さない。2026-12-11 実機）。"""
+    clock = ManualClock()
+    esp32 = FakeEsp32(clock)
+    url = await esp32.start()
+    lift = LiftLink(url, clock, reconnect_timeout_ms=2000)
+    try:
+        await lift.start()
+        await wait_until(lambda: len(esp32.hello_history) >= 1)
+        await wait_until(lambda: lift.latest_state() is not None)
+        esp32.silent = True
+        await asyncio.sleep(0.9)
+        esp32.silent = False
+        before = len(esp32.state_history)
+        await wait_until(lambda: len(esp32.state_history) > before + 3)
+        assert len(esp32.hello_history) == 1
+        assert lift.link_epoch() == 1
+    finally:
+        await lift.close()
+        await esp32.stop()
+
+
 async def test_link_epoch_increases_on_reconnect() -> None:
     """繋ぎ直し回数（`link_epoch()`）は繋ぐたびに 1 増える（protocol §4.1）。
 
@@ -227,7 +318,7 @@ async def test_link_epoch_increases_on_reconnect() -> None:
     clock = ManualClock()
     esp32 = FakeEsp32(clock)
     url = await esp32.start()
-    lift = LiftLink(url, clock, state_timeout_ms=300)
+    lift = LiftLink(url, clock, reconnect_timeout_ms=300)
     try:
         await lift.start()
         await wait_until(lambda: len(esp32.hello_history) >= 1)

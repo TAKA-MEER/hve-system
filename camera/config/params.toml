@@ -11,6 +11,8 @@ lift_goto_grace_ms = 1000         # 仮
 lift_cmd_period_ms = 100         # 仮
 # 昇降部からの state が途絶えてから LINK_LOST になるまでの時間
 lift_state_timeout_ms = 600     # 仮
+# 昇降部からの state がこれだけ途絶えたら WS を閉じて繋ぎ直す（LINK_LOST より長く。protocol §1）
+lift_reconnect_timeout_ms = 3000  # 仮
 # 画面へ state を送る周期
 state_period_ms = 100            # 仮
 # ヨー・ピッチの速度の絶対上限
@@ -113,6 +115,7 @@ provisional = [
   "hold_timeout_ms",
   "lift_cmd_period_ms",
   "lift_state_timeout_ms",
+  "lift_reconnect_timeout_ms",
   "state_period_ms",
   "pitch_min_deg",
   "pitch_max_deg",

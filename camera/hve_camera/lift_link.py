@@ -53,6 +53,8 @@ _FW = "0.1.0"
 
 #: 切れてから繋ぎ直しをかけるまでの待ち [s]
 _RECONNECT_DELAY_S = 0.5
+#: 繋ぎ直しの期限を過ぎたとき、届いて溜まっているものを読むために待つ時間
+_DRAIN_S = 0.05
 
 Clock = Callable[[], float]
 
@@ -137,12 +139,14 @@ class LiftLink(LiftPort):
         *,
         name: str = "hve-cam",
         ceiling_sensor: bool = True,
-        state_timeout_ms: float = 600.0,
+        reconnect_timeout_ms: float = 3000.0,
     ) -> None:
         self._url = url
         #: `state` がこれだけ（実時間）届かなければ、その WS を自分で閉じて繋ぎ直す
         #: （protocol §1。相手の再起動で死んだ TCP は切断の知らせが来ない）。
-        self._state_timeout_s = max(float(state_timeout_ms), 1.0) / 1000.0
+        #: 「値を使わない」（`link_ok` の `lift_state_timeout_ms`）より長くする。無線が 0.4〜1 秒
+        #: 止まるたびに繋ぎ直すと 1〜3 秒途切れる（2026-12-11 実機）。
+        self._reconnect_timeout_s = max(float(reconnect_timeout_ms), 1.0) / 1000.0
         self._clock = clock
         #: `hello` の `name`。表示とログのためだけ。
         self._name = name
@@ -359,10 +363,15 @@ class LiftLink(LiftPort):
             last_state = loop.time()
             try:
                 while True:
-                    remaining = last_state + self._state_timeout_s - loop.time()
-                    if remaining <= 0:
-                        raise asyncio.TimeoutError()
-                    message = await ws.receive(timeout=remaining)
+                    remaining = last_state + self._reconnect_timeout_s - loop.time()
+                    try:
+                        message = await ws.receive(timeout=max(remaining, _DRAIN_S))
+                    except asyncio.TimeoutError:
+                        # 期限が来ても、届いて溜まっているものを先に読む。ループが詰まって
+                        # 受信と時間切れが同じ周に重なると、受け取れていても時間切れになる
+                        # （2026-12-11 実機）。これも時間切れなら本当に届いていない
+                        message = await ws.receive(timeout=_DRAIN_S)
+                    overdue = loop.time() - last_state >= self._reconnect_timeout_s
                     if message.type is not aiohttp.WSMsgType.TEXT:
                         if message.type in (
                             aiohttp.WSMsgType.CLOSE,
@@ -371,11 +380,15 @@ class LiftLink(LiftPort):
                             aiohttp.WSMsgType.ERROR,
                         ):
                             return
+                        if overdue:
+                            raise asyncio.TimeoutError()  # state でないものが来続けても繋ぎ直す
                         continue
                     if self._accept(message.data):
                         last_state = loop.time()
+                    elif overdue:
+                        raise asyncio.TimeoutError()  # state でないものが来続けても繋ぎ直す
             except asyncio.TimeoutError:
-                log.info("昇降部から state が %.0f ms 届かない。繋ぎ直す", self._state_timeout_s * 1000)
+                log.info("昇降部から state が %.0f ms 届かない。繋ぎ直す", self._reconnect_timeout_s * 1000)
                 # hold を死んだ口へ送らない。先に外す。
                 self._ws = None
                 await self._abandon(ws)

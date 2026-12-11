@@ -32,6 +32,7 @@ PARAMS: dict[str, Any] = {
     "hold_timeout_ms": 400,
     "lift_cmd_period_ms": 100,
     "lift_state_timeout_ms": 600,
+    "lift_reconnect_timeout_ms": 3000,
     "state_period_ms": 100,
     "axis_speed_abs_max_dps": 60,
     "yaw_steps_per_rev": 4096,

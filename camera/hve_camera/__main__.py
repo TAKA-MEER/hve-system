@@ -138,7 +138,7 @@ def build_runtime(args: argparse.Namespace, params: dict, clock: object) -> Runt
                 clock,
                 name=str(params.get("module_name", "hve-cam")),
                 ceiling_sensor=bool(params.get("module_ceiling_sensor", True)),
-                state_timeout_ms=float(params["lift_state_timeout_ms"]),
+                reconnect_timeout_ms=float(params["lift_reconnect_timeout_ms"]),
             )
             log.info("偽物のモードで外の偽の昇降部（%s:%d）につなぐ", host, port)
         else:
@@ -162,7 +162,7 @@ def build_runtime(args: argparse.Namespace, params: dict, clock: object) -> Runt
         clock,
         name=str(params.get("module_name", "hve-cam")),
         ceiling_sensor=bool(params.get("module_ceiling_sensor", True)),
-        state_timeout_ms=float(params["lift_state_timeout_ms"]),
+        reconnect_timeout_ms=float(params["lift_reconnect_timeout_ms"]),
     )
     log.info("実物のモードで起動する（UART %s・昇降部 %s）", params.get("io_device"), module_ws_url(params))
     return Runtime(hw, lift, params, clock, params["settings_path"], power_hw, False)
