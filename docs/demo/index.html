@@ -56,6 +56,49 @@ input{font:inherit}
   color:var(--tx);font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden}
 #hdr .row2 b{font-weight:800}
 #app.portrait #hdr .row2{font-size:16px;gap:14px}
+/* スマホの縦持ち（幅 420 の縦積み）: 縮めずに読める大きさで並べ直す */
+#app.phone #hdr{height:auto}
+#app.phone #hdr .row1{padding:0 10px}
+#app.phone .proj{display:none}
+#app.phone #screenName{margin-left:4px;font-size:20px;letter-spacing:0}
+#app.phone #demoPill{display:none}
+.phoneOnly{display:none}
+#app.phone .phoneOnly{display:inline}
+#app.phone.tight .ops{height:228px}
+#app.phone.tight #hdr .row2{font-size:14px;padding:4px 12px}
+#app.phone #statePill{font-size:15px;padding:3px 8px;margin-left:6px}
+#app.phone #hdr .row2{flex-direction:column;align-items:flex-start;gap:0;padding:6px 12px;font-size:15px;white-space:normal}
+#app.phone #body{padding:8px;gap:8px}
+#app.phone .run{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px}
+#app.phone .ops{flex:none;height:270px}
+#app.phone .rcol{gap:8px}
+#app.phone .osd{right:8px}
+#app.phone .osd span{font-size:14px;padding:1px 7px}
+#app.phone .vbtn{min-width:52px;min-height:52px;font-size:15px;padding:0 10px}
+#app.phone .card{padding:8px 10px}
+#app.phone .readout{gap:12px}
+#app.phone .readout .big{font-size:28px}
+#app.phone .goto{gap:8px}
+#app.phone .goto label{font-size:14px}
+#app.phone .goto input{width:112px;font-size:20px}
+#app.phone .toggle{height:60px}
+#app.phone .toggle button{font-size:17px}
+#app.phone .ops{gap:8px}
+#app.phone .ops h2{font-size:15px}
+#app.phone .lift{grid-template-columns:1fr 24px;gap:6px}
+#app.phone .stick{max-height:180px}
+#app.phone .stickval{font-size:13px}
+#app.phone .btn{font-size:16px;padding:0 8px}
+/* スマホの横持ち（高さ 480）: 案内の段を消して本文に回す */
+#app.short #hdr{height:50px}
+#app.short #hdr .row2{display:none}
+#app.short .run{grid-template-columns:minmax(0,1fr) 480px}
+#app.short .goto input{width:112px}
+#app.short .toggle{height:56px}
+#app.short .goto input{height:52px}
+#app.short .card{padding:6px 10px}
+#app.short .readout .big{font-size:24px}
+#app.short .readout .big .cap{font-size:14px}
 
 /* 本文 */
 #body{flex:1 1 auto;min-height:0;position:relative;display:flex;flex-direction:column;padding:10px 12px 12px;gap:10px}
@@ -160,6 +203,7 @@ input{font:inherit}
       <span><b>▲ 上昇・▼ 下降</b>：押している間だけ動く</span>
       <span><b>まるいスティック</b>：カメラの向き</span>
       <span><b>＋・−</b>：拡大</span>
+      <span class="phoneOnly">体験版です（実機には繋がっていません）</span>
     </div>
   </header>
 
@@ -214,17 +258,26 @@ input{font:inherit}
   const app = $('app');
 
   // ---- 状態（シミュレーション。実機には繋がらない） ----
-  const SP = {up:100, down:100, p:10, y:10};       // 速さ [mm/s・°/s]（モックアップの初期値）
+  const SP = {up:300, down:300, p:10, y:10};       // 速さ [mm/s・°/s]（体験版は昇降を速めにした。実機の値ではない）
   const GAUGE_FULL = 1800, CEIL_AT = 2400;         // 昇降の幅・天井の位置（下端から mm）
   const S = {h:1200, target:1500, base:1800, stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true, port:false};
 
-  // ---- 固定論理キャンバスを画面いっぱいまで等倍で拡大。窓が縦長なら縦長の配置 ----
+  // ---- 論理キャンバスを画面いっぱいまで等倍で拡大 ----
+  // 横長 1280×720・縦長 960×1280。スマホでは字が小さくなりすぎるので、
+  // 縦持ち（幅 700 未満）は幅 420 の縦積み、横持ち（高さ 560 未満）は高さ 480 で窓の縦横比に合わせる
   function fit(){
-    const st = $('stage');
-    S.port = st.clientHeight > st.clientWidth;
-    app.classList.toggle('portrait', S.port);
-    const W = S.port ? 960 : 1280, H = S.port ? 1280 : 720;
-    app.style.transform = `scale(${Math.min(st.clientWidth / W, st.clientHeight / H)})`;
+    const st = $('stage'), vw = st.clientWidth, vh = st.clientHeight;
+    let mode, W, H;
+    if (vh > vw){
+      if (vw < 700){ mode = 'phone'; W = 420; H = Math.max(680, Math.round(vh / vw * W)); }
+      else { mode = 'portrait'; W = 960; H = 1280; }
+    } else if (vh < 560){ mode = 'short'; H = 480; W = Math.max(900, Math.round(vw / vh * H)); }
+    else { mode = 'land'; W = 1280; H = 720; }
+    S.port = mode === 'portrait' || mode === 'phone';
+    ['portrait','phone','short'].forEach(c => app.classList.toggle(c, c === mode));
+    app.classList.toggle('tight', mode === 'phone' && H < 800);   // 背の低いスマホは操作の段を詰めて映像に回す
+    app.style.width = W + 'px'; app.style.height = H + 'px';
+    app.style.transform = `scale(${Math.min(vw / W, vh / H)})`;
   }
   addEventListener('resize', fit);
 
