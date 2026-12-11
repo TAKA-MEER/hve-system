@@ -74,7 +74,7 @@ input{font:inherit}
 #app.phone .osd{right:8px}
 #app.phone .osd span{font-size:14px;padding:1px 7px}
 #app.phone .vbtn{min-width:52px;min-height:52px;font-size:15px;padding:0 10px}
-#app.phone .vbtn.phoneOnly{display:block}
+#app.phone .vbtn.reset{padding:0 18px}
 #app.phone .card{padding:8px 10px}
 /* 高さは 1 行に */
 #app.phone .readout{gap:10px;padding:6px 10px}
@@ -94,8 +94,6 @@ input{font:inherit}
 #app.phone .ops h2{font-size:14px}
 #app.phone .lift{grid-template-columns:1fr 20px;gap:6px}
 #app.phone .stickwrap{align-items:center}
-#app.phone .stick{height:100%;max-height:none}
-#app.phone #viewReset{display:none}
 #app.phone .btn{font-size:16px;padding:0 8px}
 /* スマホの横持ち（高さ 480）: 案内の段を消して本文に回す */
 #app.short #hdr{height:50px}
@@ -139,10 +137,9 @@ input{font:inherit}
 .band{position:absolute;left:0;right:0;bottom:0;display:none;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-top:4px solid var(--ok);color:#161b22;font-size:18px;font-weight:800;z-index:2}
 .band.show{display:flex}
 .video .band.show ~ .vtools{bottom:56px}
-.snapshot{position:absolute;inset:0;display:none;background:#000;z-index:2}
-.snapshot.show{display:block}
-.snapshot svg{position:absolute;inset:0;width:100%;height:100%}
-.snapclose{position:absolute;right:8px;top:8px}
+/* 視点リセット: 映像の左下に 1 行の横長ボタン */
+.vbtn.reset{position:absolute;left:8px;bottom:8px;padding:0 22px;white-space:nowrap}
+.video .band.show ~ .vbtn.reset{bottom:56px}
 
 /* 右列の部品 */
 .card{background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:10px 12px;min-width:0}
@@ -176,8 +173,8 @@ input{font:inherit}
 .hold.on{background:var(--sel-bg);color:#fff;border-color:var(--sel-bg)}
 .gauge{position:relative;border-radius:6px;background:var(--inset);border:1px solid var(--bd-hi)}
 .gauge .fill{position:absolute;left:0;right:0;bottom:0;background:#8d95a1;border-radius:0 0 5px 5px}
-.stickwrap{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
-.stick{position:relative;height:100%;max-height:240px;aspect-ratio:1;max-width:100%;border-radius:50%;border:3px solid #5b6675;background:var(--inset);touch-action:none;flex:none}
+.stickwrap{flex:1;min-height:0;container-type:size;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.stick{position:relative;width:min(100cqw,100cqh,260px);height:min(100cqw,100cqh,260px);border-radius:50%;border:3px solid #5b6675;background:var(--inset);touch-action:none;flex:none}
 .stick::before,.stick::after{content:'';position:absolute;background:#c3cad4}
 .stick::before{left:50%;top:10px;bottom:10px;width:2px;margin-left:-1px}
 .stick::after{top:50%;left:10px;right:10px;height:2px;margin-top:-1px}
@@ -222,12 +219,9 @@ input{font:inherit}
         <div class="osd"><span id="osdP">ピッチ 0°</span><span id="osdY">ヨー 0°</span><span id="osdZ">1.0×</span></div>
         <div class="band" id="band"></div>
         <div class="vtools">
-          <button class="vbtn phoneOnly" data-reset>視点<br>リセット</button>
-          <button class="vbtn" id="snapBtn">静止画</button>
-          <button class="vbtn on" id="guideBtn">ガイド線</button>
           <div class="zoom"><button class="vbtn" id="zIn">＋</button><button class="vbtn" id="zOut">−</button></div>
         </div>
-        <div class="snapshot" id="snapshot"><svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" id="snapSvg"></svg><button class="vbtn snapclose" id="snapClose">閉じる</button></div>
+        <button class="vbtn reset" id="viewReset">視点リセット</button>
       </div>
       <div class="rcol">
         <div class="card readout">
@@ -250,7 +244,6 @@ input{font:inherit}
           <section class="card">
             <h2>カメラの向き</h2>
             <div class="stickwrap"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
-            <button class="btn" id="viewReset">視点リセット</button>
           </section>
         </div>
       </div>
@@ -268,7 +261,7 @@ input{font:inherit}
   // ---- 状態（シミュレーション。実機には繋がらない） ----
   const SP = {up:300, down:300, p:10, y:10};       // 速さ [mm/s・°/s]（体験版は昇降を速めにした。実機の値ではない）
   const GAUGE_FULL = 1800, CEIL_AT = 2400;         // 昇降の幅・天井の位置（下端から mm）
-  const S = {h:1200, target:1500, base:1800, stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true, port:false};
+  const S = {h:1200, target:1500, base:1800, stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, port:false};
 
   // ---- 論理キャンバスを画面いっぱいまで等倍で拡大 ----
   // 横長 1280×720・縦長 960×1280。スマホでは字が小さくなりすぎるので、
@@ -326,8 +319,6 @@ input{font:inherit}
     $('band').textContent = arrived ? '着きました' : '';
     $('band').classList.toggle('show', arrived);
     // 映像
-    $('guide').style.display = S.guide ? '' : 'none';
-    $('guideBtn').classList.toggle('on', S.guide);
     $('osdP').textContent = `ピッチ ${S.pitch.toFixed(1)}°`; $('osdY').textContent = `ヨー ${S.yaw.toFixed(1)}°`;
     $('osdZ').textContent = `${S.zoom.toFixed(1)}×`;
     drawScene(); $('scene').style.transform = `scale(${S.zoom})`;
@@ -499,10 +490,7 @@ input{font:inherit}
     if (b.id === 'gotoBtn'){ S.target = targetOf(); S.auto = 'target'; }
     if (b.id === 'bottomBtn'){ S.target = 0; S.auto = 'bottom'; }
     if (b.id === 'stopBtn') S.auto = null;
-    if (b.id === 'guideBtn') S.guide = !S.guide;
-    if (b.id === 'snapBtn'){ $('snapSvg').innerHTML = $('world').outerHTML.replace('id="world"', ''); $('snapshot').classList.add('show'); }
-    if (b.id === 'snapClose') $('snapshot').classList.remove('show');
-    if (b.id === 'viewReset' || b.dataset.reset !== undefined) startReset();
+    if (b.id === 'viewReset') startReset();
     if (b.id === 'zIn') S.zoom = Math.min(4, S.zoom + 0.5);
     if (b.id === 'zOut') S.zoom = Math.max(1, S.zoom - 0.5);
     render();
