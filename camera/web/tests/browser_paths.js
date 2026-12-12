@@ -19,7 +19,7 @@
 // 15: 設定の天井の閾値を保存すると中継され判定に効く
 // 16: 省電力の重ね表示と touch
 // 17: 視点リセット（view_reset を送り、原点を取り直す）
-// 18: ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、原点の前の腕の警告は link: true のときだけ
+// 18: ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、腕が出ていても警告は出さない
 // 19〜21: 目標の高さへ・下端へ（床からの値で送る）
 // 22: 設定のヨーの原点取りセンサ
 // 23: スティックで look を送り続けて release_look でやめる
@@ -861,7 +861,7 @@ test('17 「視点リセット」で view_reset を送り、原点を取り直�
   }
 });
 
-test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、原点の前の腕の警告は link: true のときだけ出る', async (browser) => {
+test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く、腕が出ていても警告は出さない', async (browser) => {
   const {page, errors, cleanup} = await openScreen(browser);
   const KNOWN_BUTTONS = new Set(['openSettings', 'liftLink', 'snapBtn', 'guideBtn', 'zIn', 'zLvl', 'zOut', 'powerCover',
     'snapClose', 'snapZIn', 'snapZLvl', 'snapZOut', 'viewReset',
@@ -879,8 +879,8 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
     });
     assert.equal(bar.shown, true);
     assert.equal(bar.text, '測定機構と通信できません。昇降部の画面で確認してください');
-    // link: false のあいだは原点の前の警告も出さない
-    assert.ok(!bar.fault.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${bar.fault}`);
+    // 腕が出ていても「腕が出ています」の警告は出さない（2026-12-12）
+    assert.ok(!bar.fault.includes('腕が出ています'), `腕の警告が出ている: ${bar.fault}`);
     // 確認のボタンは無く、どのボタンを押しても arm_confirm を送らない
     const result = await page.evaluate((known) => {
       const sent = [];
@@ -900,22 +900,21 @@ test('18 ARM_LINK は案内だけで確認のボタンも arm_confirm も無く�
     assert.deepEqual(result.visibleConfirm, [], '確認のボタンを出してはいけない（昇降部の画面だけ）');
     assert.ok(!result.sent.some((m) => String(m.t).startsWith('arm')), `arm_confirm を送った: ${JSON.stringify(result.sent)}`);
 
-    // 通信が切れていて out が true と残っていても（link: false）、原点の前の警告は出さない
+    // 通信が切れていて out が true と残っていても、下段に「腕が出ています」は出さない
     await postFake({arm: {attached: true, link: false, confirm: null, out: true}, height_ok: false});
     await page.waitForFunction(() => last_state && last_state.arm && last_state.arm.link === false && last_state.arm.confirm === null, null, {timeout: 3000});
     const staleFault = await page.evaluate(() => document.getElementById('faultBox').textContent);
-    assert.ok(!staleFault.includes('下げる前に腕を格納'), `link: false なのに原点の前の警告: ${staleFault}`);
-    // 通信できていて腕が出ている・原点の前: 警告を出す（止めない。例: 下段の異常）
+    assert.ok(!staleFault.includes('腕が出ています'), `link: false で腕の警告が出ている: ${staleFault}`);
+    // 通信できていて腕が出ている・原点の前でも、下段に「腕が出ています」は出さない
     await postFake({arm: {attached: true, link: true, confirm: null, out: true}, height_ok: false});
     await page.waitForFunction(() => last_state && last_state.arm && last_state.arm.link === true, null, {timeout: 3000});
-    const warnFault = await page.evaluate(() => document.getElementById('faultBox').textContent);
-    assert.ok(warnFault.includes('下げる前に腕を格納'), `警告が出ていない: ${warnFault}`);
-    // 高さが読めれば普通の「腕が出ています」だけ
+    const armFault = await page.evaluate(() => document.getElementById('faultBox').textContent);
+    assert.ok(!armFault.includes('腕が出ています'), `腕が出ていますが出ている: ${armFault}`);
+    // 高さが読めても出さない
     await postFake({height_ok: true});
     await page.waitForFunction(() => last_state.lift.height_ok === true, null, {timeout: 3000});
     const plain = await page.evaluate(() => document.getElementById('faultBox').textContent);
-    assert.ok(plain.includes('腕が出ています'), `腕が出ていますが出ていない: ${plain}`);
-    assert.ok(!plain.includes('下げる前に腕を格納'), `高さが読めているのに原点の警告が出ている: ${plain}`);
+    assert.ok(!plain.includes('腕が出ています'), `腕が出ていますが出ている: ${plain}`);
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     await postFake({arm: null, height_ok: true}).catch(() => {});

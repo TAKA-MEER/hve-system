@@ -470,20 +470,6 @@ function ownerText(owner, ownerName, modules) {
   return '持ち主 なし';
 }
 
-/** 測定機構の腕が格納位置にないとき（`arm.out === true`）だけ出す。出さないときは `null`
-    （`false`・`null`＝分からないは出さない。Spec-ui §1.6） */
-function armText(arm) {
-  return arm && arm.out === true ? '腕が出ています' : null;
-}
-
-/** 原点の前（高さが読めない）に、通信できていて腕が出ている（`link: true`・`out: true`）ときの警告。
-    出さないときは `null`。止めない（#4e と取り違えない。Spec-ui §1.6・protocol-arm §8） */
-function armHomeText(lift, arm) {
-  const heightUnknown = lift && lift.height_ok === false;
-  return heightUnknown && arm && arm.link === true && arm.out === true
-    ? '腕が出ています。下げる前に腕を格納してください' : null;
-}
-
 /** 物理ボタンが持ち主の間だけ出す注意（遠隔からは動かせない。Spec-ui §0.3）。出さないときは `null` */
 function buttonNoteText(owner) {
   return owner === 'button' ? '物理ボタンで操作中（遠隔からは動かせません）' : null;
@@ -631,7 +617,6 @@ function faultItems(state, stale, recent) {
   const s = state || {};
   const lift = s.lift || {};
   const ceiling = s.ceiling || {};
-  const arm = s.arm || {};
   const items = [];
   let first = null;
   if (stale) {
@@ -642,10 +627,6 @@ function faultItems(state, stale, recent) {
     first = {cls: 'ab', text: 'Arduino 応答なし', key: 'io'};
   } else if (lift.reason === 'ARM_LINK' || s.reason === 'ARM_LINK') {
     first = {cls: 'ab', text: '測定機構と通信できない', key: 'arm_link'};
-  } else if (armHomeText(lift, arm)) {
-    first = {cls: 'ab', text: '腕が出ています　下げる前に腕を格納', key: 'arm_home'};
-  } else if (armText(arm)) {
-    first = {cls: 'ab', text: '腕が出ています', key: 'arm_out'};
   } else if (ceiling.status === 'READ_ERROR') {
     first = {cls: 'ab', text: '天井の距離が測れない', key: 'ceiling'};
   } else if (s.yaw_home === 'FAILED') {
@@ -1512,7 +1493,7 @@ if (typeof module === 'object' && module !== null) {
     floorHeightMm, floorToTargetMm, gotoRangeMm, zoomMessage, touchMessage, powerText, yawHomeText, yawLineText, yawText, busyText, zoomTarget, snapPanLimit, clampPan, speedFor, sliderSpec,
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
     ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
-    topDetectText, ownerText, armText, armHomeText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
+    topDetectText, ownerText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
     probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm,
   };
 }

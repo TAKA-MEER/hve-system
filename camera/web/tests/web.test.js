@@ -207,12 +207,6 @@ test('持ち主・昇降部の画面の数・昇降部へのリンク', () => {
   assert.equal(app.ownerText('module', 'xx', mods), '持ち主 xx', 'busy_label が無ければ名前');
   assert.equal(app.ownerText('module', 'fk', undefined), '持ち主 fk');
   assert.equal(app.ownerText('ui', null, mods), '持ち主 昇降部の画面');
-  // 腕: true のときだけ（false・null＝分からないは出さない）
-  assert.equal(app.armText({out: true}), '腕が出ています');
-  assert.equal(app.armText({out: false}), null);
-  assert.equal(app.armText({out: null}), null);
-  assert.equal(app.armText(null), null);
-  assert.equal(app.armText(undefined), null);
   // 持ち主がアームの制御器（#4e の確認ダイアログはここには出さない）
   assert.equal(app.ownerText('arm', 'fk-arm', mods), '持ち主 アームの制御器');
   assert.equal(app.ownerText('arm', 'fk-arm', [{name: 'fk-arm', busy_label: '腕の測定中'}]), '持ち主 腕の測定中');
@@ -529,21 +523,15 @@ test('測定機構の #4e（ARM_LINK）: 確認はここではできないと案
   assert.ok(!/arm_confirm/.test(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')));
 });
 
-test('原点の前に腕が出ている警告は、高さが読めず link: true・out: true のときだけ（WP-CAM-15）', () => {
-  const W = '腕が出ています。下げる前に腕を格納してください';
-  const unknown = {height_ok: false};
-  assert.equal(app.armHomeText(unknown, {link: true, out: true}), W);
-  // 変異 3 の芯: 通信が切れている（link: false）・分からない（null）では出さない
-  assert.equal(app.armHomeText(unknown, {link: false, out: true}), null);
-  assert.equal(app.armHomeText(unknown, {link: null, out: true}), null);
-  // 腕が出ていない・分からない
-  assert.equal(app.armHomeText(unknown, {link: true, out: false}), null);
-  assert.equal(app.armHomeText(unknown, {link: true, out: null}), null);
-  // 高さが読めているときは出さない（普通の「腕が出ています」だけ）
-  assert.equal(app.armHomeText({height_ok: true}, {link: true, out: true}), null);
-  assert.equal(app.armHomeText({}, {link: true, out: true}), null);
-  assert.equal(app.armHomeText(null, {link: true, out: true}), null);
-  assert.equal(app.armHomeText(unknown, null), null);
+test('原点の前に腕が出ていても警告は出さない（2026-12-12。WP-CAM-15）', () => {
+  // 腕の文言を作る部品を持たない（2026-12-12 ユーザー決定で表示をやめた）
+  assert.equal(app.armText, undefined);
+  assert.equal(app.armHomeText, undefined);
+  const st = (extra) => Object.assign(
+    {lift: {link: 'ok', top_detect: true, reason: 'NONE'}, ceiling: {status: 'MEASURED'}, reason: 'NONE'}, extra);
+  assert.deepEqual(app.faultItems(st({arm: {link: true, out: true}, height_ok: false}), false, null), []);
+  assert.deepEqual(app.faultItems(st({arm: {link: true, out: true}}), false, null), []);
+  assert.deepEqual(app.faultItems(st({arm: {link: false, out: true}, height_ok: false}), false, null), []);
 });
 
 /* --- WP-UI-09: スティック・十字の look、端末ごとの設定、床からの高さ --- */
@@ -658,12 +646,13 @@ test('下段は正常なら空で、異常は最初に当たった 1 つだけ�
   assert.deepEqual(
     app.faultItems(st({reason: 'ARM_LINK', lift: {link: 'ok', top_detect: true, reason: 'ARM_LINK'}}), false, null),
     [{cls: 'ab', text: '測定機構と通信できない', key: 'arm_link'}]);
+  // 腕が出ていても（原点の前でも）下段に出さない（2026-12-12）
   assert.deepEqual(
-    app.faultItems(st({lift: {link: 'ok', top_detect: true, reason: 'NONE'}, arm: {link: true, out: true}, height_ok: false, lift: {link: 'ok', top_detect: true, reason: 'NONE', height_ok: false}}), false, null),
-    [{cls: 'ab', text: '腕が出ています　下げる前に腕を格納', key: 'arm_home'}]);
+    app.faultItems(st({lift: {link: 'ok', top_detect: true, reason: 'NONE', height_ok: false}, arm: {link: true, out: true}, height_ok: false}), false, null),
+    []);
   assert.deepEqual(
     app.faultItems(st({arm: {link: true, out: true}}), false, null),
-    [{cls: 'ab', text: '腕が出ています', key: 'arm_out'}]);
+    []);
   assert.deepEqual(
     app.faultItems(st({ceiling: {status: 'READ_ERROR', mm: null}}), false, null),
     [{cls: 'ab', text: '天井の距離が測れない', key: 'ceiling'}]);

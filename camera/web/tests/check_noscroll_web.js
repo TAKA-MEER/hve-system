@@ -28,7 +28,6 @@ const STATES = [
   {name: '目標へ移動中（札と縁）', fake: {ceiling: {status: 'MEASURED', mm: 2600}, height_mm: 1200, bottom: false}},
   {name: '省電力中', override: (s) => ({...s, power: {mode: 'saving'}})},
   {name: 'ヨーの原点が見つからない', fake: {io_lost: true}},
-  {name: '腕が出ている', fake: {arm_out: true}},
   {name: '別の上部モジュール操作中', fake: {other_owner: {name: 'ss', busy_label: '画像認識で操作中'}}},
 ];
 const SECS = ['speed', 'ceil', 'yaw', 'ctl', 'height', 'conn'];
