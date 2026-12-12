@@ -222,14 +222,6 @@ function modulesText(modules) {
     return `${name}${ip}（${who}・${role}・${sensor}）`;
   }).join('、');
 }
-function armNoticeText(arm) {
-  return arm && arm.out === true ? '腕が出ています' : null;
-}
-function armHomeWarnText(arm, height_ok) {
-  if (height_ok !== false || !arm) return null;
-  if (arm.link !== true || arm.out !== true) return null;
-  return '腕が出ています。下げる前に腕を格納してください';
-}
 function armConfirmView(arm) {
   const stop = arm ? arm.confirm : null;
   if (typeof stop === 'number' && Number.isInteger(stop)) return {show: true, stop: stop};
@@ -281,10 +273,6 @@ function faultEntries(state, stale, update_phase) {
       if (confirm.show || (state.arm && state.arm.link === false)) {
         entries.push({cls: 'ab', blink: false, text: '測定機構と通信できない'});
       }
-      const home = armHomeWarnText(state.arm, state.height_ok);
-      const out = armNoticeText(state.arm);
-      if (home) entries.push({cls: 'ab', blink: false, text: home});
-      else if (out) entries.push({cls: 'ab', blink: false, text: out});
     }
     if (state.top_detect === false) entries.push({cls: 'ab', blink: true, text: '上端の検知なし'});
   }
@@ -713,21 +701,19 @@ function render() {
   setMark($('stArm'), armText === '—' || armText === '未確認' ? 'na' : armText.includes('できない') ? 'ng' : 'ok', armText);
   $('stCeil').textContent = ceilingUseText(state.ceiling === undefined ? null : state.ceiling, state.owner);
 
-  // 帯（止めた理由・着きました・物理ボタン・腕）。押せない理由は吹き出しが担当
+  // 帯（止めた理由・着きました・物理ボタン）。押せない理由は吹き出しが担当
   const reason = reasonText(state.reason);
-  const homeWarn = armHomeWarnText(state.arm, state.height_ok);
-  const armNote = homeWarn || armNoticeText(state.arm);
   const buttonNote = buttonNoteText(state.owner);
   const warn = warnText(state.warn);
   const bandText = warn
-    ? (goto_mode || goto_band || buttonNote || armNote || (reason ? reason.text : '')
+    ? (goto_mode || goto_band || buttonNote || (reason ? reason.text : '')
         ? `${warn} ${goto_mode
             ? (goto_mode === 'target' ? `目標の高さへ移動中（${base + goto_target} mm）` : '下端へ移動中')
-            : goto_band || buttonNote || armNote || (reason ? reason.text : '')}`
+            : goto_band || buttonNote || (reason ? reason.text : '')}`
         : warn)
     : goto_mode
     ? (goto_mode === 'target' ? `目標の高さへ移動中（${base + goto_target} mm）` : '下端へ移動中')
-    : goto_band || buttonNote || armNote || (reason ? reason.text : '');
+    : goto_band || buttonNote || (reason ? reason.text : '');
   const band = $('band');
   const arrived = !goto_mode && !!goto_band && goto_band.startsWith('着きました');
   band.innerHTML = bandText ? `${arrived ? '' : WARN_SVG}${bandText}` : '';
@@ -1001,7 +987,7 @@ if (typeof module === 'object' && module !== null) {
     formatSpeed, reasonText, warnText, ceilingText, ceilingUseText, heightText, floorHeightText, targetFromFloor,
     toggleState, liftSpeedText, pillFor, faultEntries, recentFaultText,
     ownerText, buttonNoteText, moveText, stateStale,
-    ownerBusyLabel, modulesText, armNoticeText, armHomeWarnText, armConfirmView, armConfirmMessage, armStatusText,
+    ownerBusyLabel, modulesText, armConfirmView, armConfirmMessage, armStatusText,
     validateSettingsDraft, validateCameraBase, settingsErrorText, provisionalText,
     updateText, updateDisablesButtons, UPDATE_START_TEXT, UPDATE_FAILED_TEXT,
     SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_CAMERA_BASE, MOTOR_NOTE,

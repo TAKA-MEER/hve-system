@@ -248,27 +248,6 @@ test('繋がっている上部モジュールの一覧（名前・IP・人か自
   assert.equal(line.split('、').length, 3);
 });
 
-test('腕が出ていますは arm.out が true のときだけ出す（§1.6）', () => {
-  assert.equal(app.armNoticeText({out: true}), '腕が出ています');
-  assert.equal(app.armNoticeText({out: false}), null);
-  assert.equal(app.armNoticeText({out: null}), null);
-  assert.equal(app.armNoticeText({}), null);
-  assert.equal(app.armNoticeText(null), null);
-});
-
-test('原点の前に腕が出ている警告は高さが読めず・通信できて・out が true のときだけ（§1.6）', () => {
-  const text = app.armHomeWarnText({link: true, out: true}, false);
-  assert.match(text, /腕が出ています/);
-  // 1 つでも欠けたら出さない（null は「分からない」。link false・null は通信できない・不明）
-  assert.equal(app.armHomeWarnText({link: true, out: null}, false), null);
-  assert.equal(app.armHomeWarnText({link: true, out: false}, false), null);
-  assert.equal(app.armHomeWarnText({link: false, out: true}, false), null);
-  assert.equal(app.armHomeWarnText({link: null, out: true}, false), null);
-  assert.equal(app.armHomeWarnText({link: true, out: true}, true), null);
-  assert.equal(app.armHomeWarnText({link: true, out: true}, undefined), null);
-  assert.equal(app.armHomeWarnText(null, false), null);
-});
-
 test('確認ダイアログは arm.confirm が整数のときだけ出し、その番号を返す（protocol-arm §7）', () => {
   assert.deepEqual(app.armConfirmView({confirm: 3}), {show: true, stop: 3});
   assert.deepEqual(app.armConfirmView({confirm: 1}), {show: true, stop: 1});
@@ -434,17 +413,18 @@ test('状態の札は §1.2（昇降部の画面）', () => {
   assert.deepEqual(app.pillFor({owner: null, dir: 'stop'}, null, false), {text: '', tone: ''});
 });
 
-test('下段は平常なら空。異常は切断＞測定機構＞腕＞上端の検知なし（§1.2）', () => {
+test('下段は平常なら空。異常は切断＞測定機構＞上端の検知なし。腕は true でも出さない（§1.2）', () => {
   assert.deepEqual(app.faultEntries({top_detect: true, arm: null}, false), []);
   const cut = app.faultEntries(null, true);
   assert.ok(cut.some((e) => e.text === '昇降部と切断' && e.cls === 'ab'));
   const arm = app.faultEntries({top_detect: true, arm: {link: false, confirm: 1, out: null}}, false);
   assert.ok(arm.some((e) => e.text === '測定機構と通信できない'));
+  // 腕が出ていても（原点の前でも）、下段に「腕が出ています」は出さない（2026-12-12）
   const out = app.faultEntries({top_detect: false, height_ok: true, arm: {link: true, out: true}}, false);
-  assert.ok(out.some((e) => e.text === '腕が出ています'));
+  assert.ok(!out.some((e) => e.text.includes('腕が出ています')));
   assert.ok(out.some((e) => e.text === '上端の検知なし' && e.blink === true));
   const home = app.faultEntries({top_detect: true, height_ok: false, arm: {link: true, out: true}}, false);
-  assert.ok(home.some((e) => e.text.includes('下げる前に腕を格納')));
+  assert.ok(!home.some((e) => e.text.includes('腕が出ています')));
 });
 
 test('直近の異常は解消後 recent_fault_ms の間だけ残る', () => {

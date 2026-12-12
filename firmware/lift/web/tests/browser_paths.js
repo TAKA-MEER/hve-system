@@ -10,18 +10,18 @@
 // 3. 押したままページを閉じると、向こう側から見て止まる（OWNER_GONE）
 // 4. 設定で不正値（下限 > 上限）を入れると PUT を出さず、サーバーの値も変わらない
 // 5. 上部モジュールが名乗った busy_label が「持ち主」に出る・繋がっているものが一覧に並ぶ・
-//    arm.out が true のときだけ「腕が出ています」が出る（render の呼び出し側を縛る）
+//    arm.out が true でも「腕が出ています」は出さない（render の呼び出し側を縛る）
 // 6. ceiling.standalone の理由（通信なし・設定が切）が天井のバッジに出る（render の呼び出し側）。
 //    設定画面のチェックを切って保存すると PUT に ceiling_standalone: false が載り、開き直すと
 //    反映されている
 // 7. 画面の上昇が、距離計を持つ上部モジュールの新しい近い値で CEILING_NEAR で止まり、
 //    その上部モジュールが切れる（出どころ無し）と天井を使わずに上がる
 // 18. 床からの高さ（#height = camera_base_mm + height_mm）とトグルの押せる側（§1.4）
-// 19. 異常の下段（#faultBox）と札（#statePill）
+// 19. 異常の下段（#faultBox）と札（#statePill）。腕が出ていても下段に「腕が出ています」は出さない
 // 20. 設定の「高さ」区分の保存（PUT に camera_base_mm が載る）
 // 9. 測定機構: 通信が切れる（arm が来なくなる）とダイアログが出て、通信が戻ると答えなくても消え、
-//    2 回目の止めでは**いまの番号**を載せた arm_confirm が送られて解ける。原点の前の警告は
-//    高さが読めず・通信できて・out が true の 3 つが揃ったときだけ出る（render の呼び出し側）
+//    2 回目の止めでは**いまの番号**を載せた arm_confirm が送られて解ける。腕が出ていても
+//    （原点の前でも）「腕が出ています」の警告・帯は出さない（render の呼び出し側）
 // 8. 設定画面の天井の閾値（ceiling_margin_mm）。149 は PUT を出さず、2500 を保存すると PUT に
 //    ceiling_margin_mm: 2500 が載り、開き直すと反映され、2000 mm の天井で上昇が CEILING_NEAR で止まる
 const assert = require('node:assert/strict');
@@ -501,7 +501,7 @@ test('4 下限 > 上限は保存されない（PUT を出さない・サーバ�
 });
 
 /* --- 5. 名乗り・一覧・腕の表示 ------------------------------------------------ */
-test('5 持ち主に busy_label・一覧に繋いだ全部・腕は true のときだけ', async (browser) => {
+test('5 持ち主に busy_label・一覧に繋いだ全部・腕が出ていても帯に出さない', async (browser) => {
   // 前の検査（スクロール検査など）の上書きを消してから、arm.out が null の状態にする
   await postFake({height_mm: 1200, bottom: false, height_ok: true, arm: null});
   await postFake({arm: {out: null}});
@@ -534,14 +534,14 @@ test('5 持ち主に busy_label・一覧に繋いだ全部・腕は true のと�
       assert.ok(list.includes(want), `一覧に ${want} が無い（${list}）`);
     }
     assert.match(await text('cnClients'), /[0-9]+ 台/, '設定の端末と接続の台数');
-    // arm.out が null の間は出ない。false でも出ない。true で出る
+    // arm.out が null でも false でも true でも帯に「腕が出ています」は出さない（2026-12-12）
     assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています') ? 1 : 0), 0, 'null で腕が出ています');
     await postFake({arm: {out: false}});
     await page.waitForTimeout(3 * STATE_MS);
     assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています') ? 1 : 0), 0, 'false で腕が出ています');
     await postFake({arm: {out: true}});
-    await page.waitForFunction(() => document.getElementById('band').textContent.includes('腕が出ています'),
-      null, {timeout: 3000});
+    await page.waitForTimeout(3 * STATE_MS);
+    assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています') ? 1 : 0), 0, 'true で腕が出ています');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     for (const ws of sockets) { clearInterval(ws.timer); ws.close(); }
@@ -745,7 +745,7 @@ async function openArm(out) {
   return ws;
 }
 
-test('9 測定機構の確認ダイアログ・原点の前の腕の警告（render の呼び出し側）', async (browser) => {
+test('9 測定機構の確認ダイアログ・腕が出ていても警告は出さない（render の呼び出し側）', async (browser) => {
   await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: null});
   const arm = await openArm(true);
   const tap = await tapUiMessages(browser);
@@ -788,20 +788,15 @@ test('9 測定機構の確認ダイアログ・原点の前の腕の警告（ren
     assert.deepEqual(sent, [{t: 'arm_confirm', stop: second}], '答えが載せた番号');
     await watcher.waitFor((s) => s.reason !== 'ARM_LINK' && s.arm.confirm === null, 3000, '答えたあとの昇降部');
 
-    // 原点の前の警告: 高さが読めず・通信できて・腕が出ている、の 3 つが揃ったときだけ
+    // 腕が出ていても（原点の前・通信できて・out true）、帯と下段に「腕が出ています」は出さない（2026-12-12）
     arm.resume();
     await watcher.waitFor((s) => s.arm.link === true && s.arm.out === true, 3000, 'arm が戻る');
-    const note = () => page.evaluate(() => document.getElementById('band').textContent);
-    await postFake({height_ok: true});
-    await page.waitForFunction(() => document.getElementById('band').textContent.includes('腕が出ています'), null, {timeout: 3000});
     await postFake({height_ok: false});
-    await page.waitForFunction(() => document.getElementById('band').textContent.includes('下げる前'), null, {timeout: 3000});
-    // 通信できない（link false）・腕が分からない（out null）では原点の前の警告にしない
-    await postFake({arm: {link: false}});
-    await page.waitForFunction(() => !document.getElementById('band').textContent.includes('下げる前'), null, {timeout: 3000});
-    await postFake({arm: {link: true, out: null}});
-    await page.waitForFunction(() => !document.getElementById('band').textContent.includes('腕が出ています'), null, {timeout: 3000});
-    assert.equal(await note(), '', 'out が null で警告が出ている');
+    await page.waitForTimeout(3 * STATE_MS);
+    assert.equal(await page.evaluate(() => document.getElementById('band').textContent.includes('腕が出ています')), false,
+      '高さが読めず通信できて腕が出ていても帯に警告が出ている');
+    assert.equal(await page.evaluate(() => document.getElementById('faultBox').textContent.includes('腕が出ています')), false,
+      '腕が出ていますが下段に出ている');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     // 後の検査に #4e を残さない: 格納位置と知らせて覚えを下ろしてから閉じる
@@ -833,7 +828,7 @@ test('18 床からの高さを表示し、止まっているのに「停止す�
 });
 
 /* --- 19. 下段の異常と札 ---------------------------------------------------- */
-test('19 平常は下段が空で、腕が出ていると下段に出る', async (browser) => {
+test('19 平常は下段が空で、腕が出ていても下段に「腕が出ています」は出さない', async (browser) => {
   await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
   const {page, errors, cleanup} = await openScreen(browser);
   try {
@@ -842,7 +837,9 @@ test('19 平常は下段が空で、腕が出ていると下段に出る', async
       '平常で下段に異常が出ている');
     assert.equal(await page.evaluate(() => document.getElementById('statePill').textContent), '');
     await postFake({arm: {out: true}});
-    await page.waitForFunction(() => document.getElementById('faultBox').textContent.includes('腕が出ています'), null, {timeout: 3000});
+    await page.waitForTimeout(3 * STATE_MS);
+    assert.equal(await page.evaluate(() => document.getElementById('faultBox').textContent.includes('腕が出ています')), false,
+      '腕が出ていますが下段に出ている');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     await postFake({arm: {out: null}});
