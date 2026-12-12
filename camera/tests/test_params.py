@@ -29,7 +29,7 @@ EXPECTED = {
     "video_device": "/dev/video0",
     "video_out_height": 480,
     "video_fps": 10,
-    "video_jpeg_quality": 80,
+    "video_jpeg_quality": 60,
     "video_send_timeout_ms": 5000,
     "video_frame_url_timeout_ms": 5000,
     "snapshot_wake_wait_ms": 3000,

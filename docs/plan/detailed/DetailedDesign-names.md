@@ -361,7 +361,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`video_capture_fps`** | 10 | **仮**（カメラの MJPEG 720p で選べるのは 30・15・10・8・6・2。30 で受けると区切るだけで CPU を食う） |
 | **`video_device`** | `/dev/video0` | 実機調査 |
 | `video_out_height` | 480 | spec `H-V9` |
-| `video_fps` / `video_jpeg_quality` | 10 / **80** | **仮**（spec `H-V10`「帯域の数割に収まる範囲で画質を上げる」。1 コアで約 10 fps。上限は `WP-MEAS-03`） |
+| `video_fps` / `video_jpeg_quality` | 10 / **60** | **仮**（2026-12-12 に 80 → 60。UnitV2 の無線が実測で約 6 Mbps しか出ず、映像 2 本で詰まった〈ImplementationPlan 行 20〉。spec `H-V10`「帯域の数割に収まる範囲で画質を上げる」。1 コアで約 10 fps。上限は `WP-MEAS-03`） |
 | **`video_send_timeout_ms`** | 5000 | **仮**（1 枚の書き込みがこれを超えた接続を捨てる。[DetailedDesign.md](DetailedDesign.md) §4.4。無線の一時的な途切れで切らない長さ） |
 | `settings_path` | `/home/m5stack/hve_data/settings.json` | 実機調査（root で動かすので `~` を使わない。ルートに 117 MB 空き）。**ピッチ・ヨーの 2 軸だけを保存する** |
 

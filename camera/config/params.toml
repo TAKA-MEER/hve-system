@@ -42,7 +42,7 @@ video_device = "/dev/video0"     # 実機調査
 video_out_height = 480           # 仮（H-A8）
 # 配信のフレームレートと JPEG の品質
 video_fps = 10                   # 仮（H-A8）
-video_jpeg_quality = 80          # 仮（H-A8）
+video_jpeg_quality = 60          # 仮（H-A8。2026-12-12 に 80 → 60: UnitV2 の無線が約 6 Mbps しか出ず、映像で詰まるため）
 video_send_timeout_ms = 5000     # 仮（1 枚の書き込みがこれを超えた接続を捨てる。無線の一時的な途切れで切らない長さ）
 video_frame_url_timeout_ms = 5000  # 仮（--frame-url の 1 回の要求を待つ上限。DetailedDesign.md §4.8）
 snapshot_wake_wait_ms = 3000     # 仮（取り込みを止めている間の静止画の要求で、新しい 1 枚を待つ上限）
