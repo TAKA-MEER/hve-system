@@ -132,7 +132,7 @@ spec は直した（[Spec-module.md](../spec/Spec-module.md) §5・§6 `H-M7`・
 | --- | --- | --- | --- | --- | --- |
 | 起動してから一度も `arm` を受けていない・覚えていない | `null` | `null` | `null` | `null` | 止めない |
 | 通信できていて格納位置（動かそうとしていない） | `true` | `true` | `null` | `false` | 止めない |
-| 通信できていて腕が出ている・分からない | `true` | `true` | `null` | `true`（`null` も `true` に倒して出す） | 止めない（「腕が出ています」。spec [Spec-ui.md](../spec/Spec-ui.md) §1.6） |
+| 通信できていて腕が出ている・分からない | `true` | `true` | `null` | `true`（`null` も `true` に倒して出す） | 止めない（画面に「腕が出ています」は出さない。2026-12-12。spec [Spec-ui.md](../spec/Spec-ui.md) §1.6） |
 | 通信が切れた・最後に格納位置 | `true` | `false` | `null` | `null` | 止めない |
 | 通信が切れた・最後に出ている／分からない | `true` | `false` | 番号 | `null` | **#4e `ARM_LINK`** |
 | 起動したとき覚えていた（`arm` をまだ受けていない） | `null` | `false` | 番号 | `null` | **#4e `ARM_LINK`** |
@@ -143,7 +143,7 @@ spec は直した（[Spec-module.md](../spec/Spec-module.md) §5・§6 `H-M7`・
 [DetailedDesign.md](DetailedDesign.md) §4.1 の判定の表の**先頭（#1 の前）に置く**: **#4e が立っていれば、持ち主・向きに関わらず止める（`ARM_LINK`）。**
 #4e は下降も止める唯一の判定で、原点を取る前の下降・下端まで下げる `hold` より先に効く（spec [Spec-safety.md](../spec/Spec-safety.md) §2 #4e）。
 
-**「原点の前に腕が出ている」警告**（高さが読めず、通信できていて `out: true`）は**止めない**（spec [Spec-ui.md](../spec/Spec-ui.md) §1.6）。#4e と取り違えない。画面が `height_ok: false` と `arm.link: true`・`arm.out: true` から出す。
+**原点の前に腕が出ていても**（高さが読めず、通信できていて `out: true`）**止めない**（spec [Spec-ui.md](../spec/Spec-ui.md) §1.6）。#4e と取り違えない。画面の警告は 2026-12-12 に無くした（fk-system がいつも `out: true` を送るため）。
 
 ## 9. fk-system に確かめてほしいこと
 
