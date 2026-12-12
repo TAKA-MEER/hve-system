@@ -361,6 +361,25 @@ fk-system は、自律測定の一連を実機なしで確かめるシミュレ�
 
 **読む側（変更なし）**: 描画サービスは命令を出さず、カメラモジュールの `/ws/module`（向き: `pitch_deg`〈報告する目標角〉・`yaw_deg`・`yaw_zeroed`）と昇降部の `/ws/module`（高さ）に `role: observe` でつないで読む（[-protocol-ss.md](DetailedDesign-protocol-ss.md) §1〜§3・[-protocol-modules.md](DetailedDesign-protocol-modules.md)）。`observe` も接続の上限（`module_ws_max_conn`・`LIFT_MODULE_MAX_CONN`）に数える。
 
+### 4.9 映像の中継（`tools/video_relay.py`。2026-12-12。spec [Spec-ui.md](../spec/Spec-ui.md) §1.5「複数の端末で見るとき」）
+
+**操作用の PC で動かす単体の道具。**カメラモジュール（UnitV2）からは映像を 1 本だけ受け、見ている全員へ配る。**UnitV2 のコードと画面のコードは変えない。**
+画面は「映像は画面と同じ宿主の `video_port`」から取る（protocol §2.4・`app.js` の `streamUrl`）ので、**画面を中継の口で開けば、映像も中継から来る。**
+起動: `.venv/bin/python tools/video_relay.py --camera HOST`（`HOST` は UnitV2 の IP か名前）。th-system の機器は使わない（spec `HD-1`）。
+
+| 項目 | 決め方 | 理由 |
+| --- | --- | --- |
+| 口は 2 つ | **画面の口**（`--ui-port`。既定 `relay_ui_port` 8000）と **映像の口**（`--video-port`。既定 `relay_video_port` 8080） | 画面は映像の URL を「画面の宿主 ＋ `state.video_port`（UnitV2 は 8080）」で作る。映像の口は 8080 でなければ画面が見つけられない |
+| 画面の口 | **`http://HOST:80` へそのまま取り次ぐ。**HTTP はメソッド・パス・クエリ・本文・`Content-Type` を渡し、状態コード・本文・`Content-Type`・`Cache-Control` を返す。**WS（`/ws/...`）は両側を張り、文字・バイナリのメッセージを双方向にそのまま渡す。**片方が閉じたらもう片方も閉じる | 操作の通信の中身を中継で解釈しない（中継で安全の判定を変えない。spec「操作と安全の判定は中継に頼らない」） |
+| 映像の口の `/stream` | **UnitV2 の `/stream` を 1 本だけ受けて配る**（下の「上流」「配り方」） | 本題 |
+| 映像の口の `/snapshot` | UnitV2 の `:8080/snapshot` へ取り次ぐ（状態コード・本文・`Content-Type`・**`X-Frame-Age-Ms`** を返す） | 静止画は押したときだけなので 1 本にまとめる必要がない |
+| 映像の口のほか（`/zoom`・`/capture` など） | **404**（取り次がない） | UnitV2 側で `127.0.0.1` だけが受ける口。外から叩けるようにしない |
+| 上流（UnitV2 から受ける 1 本） | `/stream` を見ている接続が 1 本でもあるあいだだけ張る。multipart は `Content-Type` の `boundary` で区切り、各部の `Content-Length` で 1 枚を取る。**最後の接続が抜けても `relay_idle_linger_ms`（3000）は張ったままにし**、それを過ぎたら閉じる。切れたら、見ている接続があれば `relay_reconnect_ms`（1000）待って張り直す | 画面は `video_probe_ms`（1500）ごとに `/stream` へ確かめの接続を張ってすぐ切るので、そのたびに上流を張り直さない |
+| 配り方 | `hve_video` と同じ（§4.4「配り方」）。**接続ごとに最新の 1 枚だけを持ち**、前の 1 枚を書き終えていなければ間の枚は飛ばす。1 枚の書き込みが `relay_send_timeout_ms`（5000）を超えた接続は RST で捨てる | 遅い端末がほかの端末と上流を止めない |
+| 途絶えを隠さない | **`/stream` の応答の先頭（ヘッダ）は、その接続ができてから上流で新しい 1 枚を受けたときに初めて返す。**`relay_first_frame_timeout_ms`（3000）以内に来なければ **503**。**古い 1 枚を新しい接続へ配らない**（接続ができる前に受けた枚は送らない）。配信中に上流が切れても、古い枚を送り直さない | 画面の途絶えの確かめ（§4.4.1）は「応答の先頭が `video_probe_ms` 以内に来るか」なので、中継が上流と無関係にヘッダを返すと、UnitV2 が止まっても「映像がありません」が出なくなる。**直接見るときとの違い**: UnitV2 が取り込みを止めている間（省電力）は、中継では「映像がありません」が出る |
+| 値の置き場 | `relay_*` は `tools/video_relay.py` の先頭の定数（`lift_probe.py` と同じ。UnitV2 の params には入れない） | PC の道具で、UnitV2 の配備と関係しない |
+| 依存 | `aiohttp`（`tools/requirements-dev.txt` に既にある 3.14.3） | 追加しない |
+
 ## 5. 段階と作業パケット
 
 **各段階の終わりに必ず「動くもの」が残る。**一覧・受け入れ条件は [-packets.md](DetailedDesign-packets.md)。

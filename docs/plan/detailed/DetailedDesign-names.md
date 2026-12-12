@@ -37,6 +37,7 @@
 | `camera/vendor/` | UnitV2 へ持ち込む純 Python の依存（wheel を展開したもの。いまは `tomli` だけ）。アプリは `PYTHONPATH` に足して読む |
 | `camera/deploy/` | UnitV2 の配備: `S86hve`（init スクリプト。root で `hve_camera` と `hve_video` を起動）・avahi の設定の差分（`P-12`）・組み込みのサービスを外す手順 |
 | `tools/fake_lift_server.py` | 偽の昇降部（単体のプロセス）。昇降部の画面・`/ws/ui`・`/ws/module`・設定 API を出す（[DetailedDesign.md](DetailedDesign.md) §4.2） |
+| `tools/video_relay.py` | 映像の中継（PC で動かす。`WP-TOOL-01`。[DetailedDesign.md](DetailedDesign.md) §4.9）。定数 `relay_ui_port` 8000・`relay_video_port` 8080・`relay_idle_linger_ms` 3000・`relay_reconnect_ms` 1000・`relay_send_timeout_ms` 5000・`relay_first_frame_timeout_ms` 3000（どれも**仮**）。試験は `tools/tests/test_video_relay.py` |
 | `tools/lift_probe.py` | 旧版の道具を v2 の取り決め（`/ws/module`・`hello`・`hold`/`release`）に直す |
 | `.venv38/` | Python 3.8 の試験環境（gitignore。[DetailedDesign.md](DetailedDesign.md) §4.7） |
 

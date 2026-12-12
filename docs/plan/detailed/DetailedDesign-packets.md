@@ -135,6 +135,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 24（2026-12-11。ハードウェアが変わり、昇降機の上端をカメラの高さで床から 3300 mm にした。spec [Spec-safety.md](../spec/Spec-safety.md) §1.1・§2 #4b）**: `WP-LIFT-26` だけ。値を変えるだけで、取り決めの形は変えない。下端でのカメラの高さ（2455）は変えない。
 
+**段階 25（2026-12-12。映像の中継。spec [Spec-ui.md](../spec/Spec-ui.md) §1.5「複数の端末で見るとき」・[DetailedDesign.md](DetailedDesign.md) §4.9）**: `WP-TOOL-01` だけ。**互換**: UnitV2・昇降部・画面のコードは変えない（PC の道具を足すだけ）。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -1035,3 +1037,15 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   10. `warn_reply_decode` が `src` の違う返事を受ける
   11. 画面が `audible: no` で何も出さない
 - `main.cpp` の配線（10 Hz で送る・止まったら `on:false` を 3 回・返事を全部読む・WiFi が無いと送らない）は native では縛れないので、実装管理担当が差分を目で見て、実機で確かめる
+
+### `WP-TOOL-01` 映像の中継
+
+- 作るもの: `tools/video_relay.py`（[DetailedDesign.md](DetailedDesign.md) §4.9 のとおり）・`tools/tests/test_video_relay.py`・`docs/使い方.md` に使い方の節（V2-9）
+- 受け入れ: `.venv/bin/python -m pytest tools/tests` が通る。試験は偽の UnitV2（aiohttp の試験サーバで、`:80` 相当の HTTP と WS、`:8080` 相当の `/stream`・`/snapshot`）を相手にする。少なくとも次を縛る:
+  - 3 本の端末が `/stream` を見ても、偽の UnitV2 への `/stream` の接続は 1 本
+  - 受けた枚が各端末へ届く。遅い端末（読まない）がいても、ほかの端末に新しい枚が届き続ける
+  - 上流が止まっている（偽の UnitV2 が枚を出さない・つながらない）とき、新しい `/stream` は `relay_first_frame_timeout_ms` 以内にヘッダを返さず 503。接続より前に受けた枚を新しい接続へ送らない
+  - 端末が全部抜けて `relay_idle_linger_ms` を過ぎたら上流を閉じる。その前に戻れば張り直さない
+  - 画面の口: HTTP の GET／POST（本文・状態コード・`Content-Type`）と WS（双方向・閉じたら閉じる）が取り次がれる
+  - 映像の口: `/snapshot` が `X-Frame-Age-Ms` ごと取り次がれる。`/zoom`・`/capture` は 404
+- **変異**（実装管理担当が確かめる）: 端末ごとに上流を張る・古い 1 枚を新しい接続へ送る・ヘッダを上流と無関係にすぐ返す、のそれぞれで試験が赤になる
