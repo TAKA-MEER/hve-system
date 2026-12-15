@@ -1,6 +1,6 @@
 # ヨーの原点取り（2026-12-01）
 
-spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を取る・探している途中の操作・見つからないとき・取り直しのボタン・通るたびに直す・省電力の間）と
+spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を取る・探している途中の操作・見つからないとき・視点リセット・通るたびに直す・省電力の間）と
 [Spec-power.md](../spec/Spec-power.md) §1 を実装できる形に落とす。作業パケットは [-packets.md](DetailedDesign-packets.md) 段階 18（`WP-IO-05`・`WP-CAM-19`・`WP-UI-07`）。
 
 ## 0. 結論
@@ -65,9 +65,9 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §1.4（原点取り・自動で原点を�
 | --- | --- |
 | 見つけた | `SEARCHING` の間に §3 の組ができたら原点を置き、`DONE` にしてヨーを止める（原点へは戻らない。spec） |
 | 操作の間に通った | `PAUSED` の間（人・ss が回している）に組ができても原点を置き、`DONE` にする（§3 の「通るたびに直す」と同じ規則） |
-| 取り直し | 画面の WS の **`{"t":"yaw_rehome"}`**。原点を捨て（`yaw_zeroed: false`・`yaw_deg: null`）、`FAILED` も解いて `SEARCHING` から始める。`touch()`・`mark_motion`・ss が持ち主なら `PREEMPTED`（今の `yaw_zero` と同じ扱い）。**`/ws/module` からは受けない** |
+| 取り直し | 画面の WS の **`{"t":"yaw_rehome"}`**（**2026-12-05 から画面は送らず、「視点リセット」`view_reset` に置き換えた**。[-ui-th.md](DetailedDesign-ui-th.md) §3。受け付けは残す）。原点を捨て（`yaw_zeroed: false`・`yaw_deg: null`）、`FAILED` も解いて `SEARCHING` から始める。`touch()`・`mark_motion`・ss が持ち主なら `PREEMPTED`（今の `yaw_zero` と同じ扱い）。**`/ws/module` からは受けない** |
 | 偽物の裏口 | `POST /api/fake` の `yaw_zero: true` は残す（fk-system のシミュレーションが使う。[DetailedDesign.md](DetailedDesign.md) §4.8）。いまの向きを 0° にして `DONE` にする |
-| 画面の WS の `yaw_zero` | **受けない**（画面のボタンは `yaw_rehome` に置き換える。spec）。古い画面が送っても、知らない種類として捨てる |
+| 画面の WS の `yaw_zero` | **受けない**（画面のボタンは無くした）。古い画面が送っても、知らない種類として捨てる |
 | 操作に数えない | 原点探しの指令では `touch()` を呼ばない。**`mark_motion` は呼ぶ**（向きが動いている間の静止画を ss が捨てられるように。`X-Still-Ms`） |
 | ss の `aim` | 向きが分からない間の `yaw_deg` は今までどおり `YAW_UNKNOWN`。ピッチだけの `aim` は探すのを止めない |
 

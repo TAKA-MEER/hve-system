@@ -1,7 +1,7 @@
 # DetailedDesign-warn — 動いている間の警告の音
 
 spec [Spec-safety.md](../spec/Spec-safety.md) §6（2026-12-10 ユーザー決定。`HD-1` の例外）の実装。パケットは [-packets.md](DetailedDesign-packets.md) 段階 23 `WP-LIFT-25`。
-受け口は th-system が決めたもの（th-system [DetailedDesign-names.md](../../../../th-system/docs/plan/detailed/DetailedDesign-names.md) §6.2 の末尾「腕・昇降機の音の口」。th `d831833a`）。**th 側の再生はまだ無い**（2026-12-10 時点）。
+受け口は th-system が決めたもの（th-system [DetailedDesign-names.md](../../../../th-system/docs/plan/detailed/DetailedDesign-names.md) §6.2 の末尾「腕・昇降機の音の口」。th `d831833a`）。th 側の受け口は 2026-12-10 に実機へ入った（[ImplementationPlan.md](../ImplementationPlan.md) §6 の行 19）。
 **2026-12-10 に、動き出す前の 2 秒の待機をユーザー決定で取り消した。昇降機はすぐ動き出し、動いている間だけ鳴らす。**
 
 ## 1. 形

@@ -18,19 +18,20 @@
 
 | パス | 中身 |
 | --- | --- |
-| `firmware/lift/lib/lift_core/` | 旧版の `hal.h`・`lift_decide`・`lift_controller`・`cmd_codec` に加え、**`ceiling_check.{h,cpp}`・`lift_arbiter.{h,cpp}`・`lift_settings.{h,cpp}`**。`Arduino.h` を include しない |
+| `firmware/lift/lib/lift_core/` | 旧版の `hal.h`・`lift_decide`・`lift_controller`・`cmd_codec` に加え、**`ceiling_check`・`lift_arbiter`・`lift_settings`・`speed_loop`・`button_input`・`lift_warn`**（それぞれ `.{h,cpp}`）。`Arduino.h` を include しない |
 | `firmware/lift/web/` | 昇降部の画面: `index.html`・`app.js`・`style.css`・`tests/`（node の試験・スクロールの検査） |
 | `firmware/lift/scripts/embed_web.py` | PlatformIO の `extra_scripts`（`pre:`）。`web/` を gzip して `src/web_assets.h` を作る |
 | `firmware/lift/src/web_assets.h` | **生成物**（`.gitignore` に入れる） |
 | `firmware/lift/test/test_ceiling_check/`・`test_lift_arbiter/`・`test_lift_settings/` | Unity の試験（`env:native`） |
 | **`firmware/cam_io/`** | **Arduino UNO のファーム**（`hve_cam_io`）。`platformio.ini` に `env:uno`（実機）・`env:native`（ホスト試験） |
-| `firmware/cam_io/lib/io_core/` | `io_hal.h`・`io_codec.{h,cpp}`・`io_controller.{h,cpp}`・`step_rate.{h,cpp}`。`Arduino.h` を include しない |
+| `firmware/cam_io/lib/io_core/` | `io_hal.h`・`io_codec.{h,cpp}`・`io_controller.{h,cpp}`・`step_rate.{h,cpp}`・`yaw_line.{h,cpp}`。`Arduino.h` を include しない |
 | `firmware/cam_io/src/` | `main.cpp`・`config.h`・`hal_uno.{h,cpp}` |
 | `firmware/cam_io/test/test_io_codec/`・`test_io_controller/`・`test_step_rate/` | Unity の試験 |
 | `camera/hve_camera/uno_link.py` | `encode_io_cmd`・`parse_io_line`・`UnoClock`（[-protocol.md](DetailedDesign-protocol.md) §5） |
 | `camera/hve_camera/hw/uno_hw.py` | 実物の Arduino との UART（`pyserial`）。**旧版の `hw/rpi_hw.py` を置き換える**（`rpi_hw.py` と `test_rpi_hw.py` は消す。v1 の中身は git の履歴に残る） |
 | `camera/hve_camera/hw/fake_lift.py` | 偽の昇降部（v2 の取り決めを話す。プロセス内） |
 | `camera/hve_camera/lift_resolve.py` | 昇降部の名前を引く（`lift_host` が空なら `avahi-resolve-host-name -4` で `hve-lift.local`） |
+| `camera/hve_camera/` の `aim.py`・`module_port.py`・`pitch_backlash.py`・`yaw_home.py`・`power.py`・`hw/power_hw.py` | 後から足した部分（[DetailedDesign.md](DetailedDesign.md) §4.3） |
 | **`camera/hve_camera/view_reset.py`** | 視点リセットの状態機械（`ViewReset`。[-ui-th.md](DetailedDesign-ui-th.md) §3。時刻・入力を引数で受ける純粋な形） |
 | `camera/requirements.txt` ／ `requirements-dev.txt` | UnitV2 の OS に入っている版（`aiohttp==3.6.2`・`pyserial==3.4`・numpy 1.16.4・OpenCV 3.4 系）に揃えて固定 ／ ホストの試験用（`pytest-aiohttp` も aiohttp 3.6 で動く版）。**UnitV2 へは入れない**（OS のものを使う） |
 | `tools/requirements-dev.txt` | ホストの `.venv`（Python 3.10）で `tools/tests` を回すための依存。`camera/requirements-dev.txt` が 3.8 の版になるので、旧版の中身をここへ移す（`WP-BASE-02`） |
@@ -158,8 +159,8 @@
 | **`OWNER_GONE`** | 昇降部 | 持ち主の接続が閉じた |
 | **`CEILING_NEAR`** | 昇降部 | 天井が近い（`MEASURED` で閾値以下・`TOO_NEAR`）。**v1 ではカメラ部の理由だった** |
 | **`CEILING_STALE`** | 昇降部 | 天井の値が無い・読めない・古い。**v1 ではカメラ部の理由だった** |
-| `HEIGHT_UNKNOWN` | 昇降部 | 高さが読めない（**原点を取る前**・下端スイッチの故障・`loop` が回らず古い）。**`W-1` の間は出ない** |
-| `TOP` | 昇降部 | 上端に達した。**`W-1` の間は出ない** |
+| `HEIGHT_UNKNOWN` | 昇降部 | 高さが読めない（**原点を取る前**・下端スイッチの故障・`loop` が回らず古い） |
+| `TOP` | 昇降部 | 上端に達した（`LIFT_TOP_MM`） |
 | `BOTTOM` | 昇降部 | 下端スイッチが押されている |
 | `MAX_RUN` | 昇降部 | 連続駆動の上限 |
 | **`ENCODER_STALL`** | 昇降部 | モータへ出力しているのにエンコーダが回らない・逆に回る（spec #4d） |
@@ -185,14 +186,14 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | --- | --- |
 | 昇降部の WS の `t` | **`ceiling`**（距離計を持つ上部モジュールが止まっている間も送る）・**`goto`**（目標の高さへの移動）を足す |
 | `hello` のフィールド | **`role`**（`control` / `observe`）・**`operator`**（`human` / `auto`）・**`busy_label`** を足す。`name` を接続どうしの見分けに使う |
-| 上部モジュールの名前 | **`hve-cam`**（カメラモジュール）・**`fk`**（fk-system）・**`ss`**（ss-system） |
+| 上部モジュールの名前 | **`hve-cam`**（カメラモジュール）・**`fk`**（fk-system）・**`ss`**（ss-system）・**`dg`**（dg-system。`role: observe`。2026-12-09）・**`fk-arm`**（アームの制御器。下） |
 | `state` のフィールド | **`owner_name`**・**`owner_operator`**・**`homed`**・**`modules`**（今の `module` を置き換える）・**`goto`**・**`arm`**・`ceiling.from` を足す。`owner` に `arm` を足す（名前だけ） |
 | **`LiftHal::homed`** | 原点を取ったか（`EncoderHeight` から。`state.homed` の元。`WP-LIFT-13`） |
-| **`decode_ceiling`**・**`LiftController::on_ceiling`** | `cmd_codec.h`・`lift_controller.h` | `t: "ceiling"` を読む・天井の値の出どころになれる接続のものだけ覚える（`WP-LIFT-13`） |
-| **`GotoMsg`**・**`decode_goto`**・**`LiftController::on_goto`**・**`GotoInfo`**・**`GotoStatus`**・`LiftState::goto_info`（`state.goto`。`goto` は C++ の予約語） | `cmd_codec.h`・`lift_controller.h`・`lift_decide.h` | `t: "goto"` を読む・受け付ける（持ち主の規則は `hold` と同じ）・最後の `goto` の記録（`WP-LIFT-14`） |
-| **`ModuleRole`**（`CONTROL`・`OBSERVE`）・**`ModuleOperator`**（`HUMAN`・`AUTO`）・**`ModuleInfo`** | `lift_decide.h` | `hello` の `role`・`operator` と、`state.modules` の 1 要素（`LiftState::modules`・`module_count`・`owner_name`・`owner_operator`・`homed`・`ceiling_from`） |
-| **`HelloMsg`** の `role`・`op`・`busy_label`・`sensor_explicit`・`ip` | `cmd_codec.h` | `sensor_explicit` は `ceiling_sensor` を明示したか（天井の値の出どころにできるのは明示した接続だけ）。`ip` は JSON には載らず `main.cpp` が入れる |
-| **`LIFT_MODULE_LIST_MAX`**・**`LIFT_CONN_SLOTS`** | `lift_decide.h` | `state.modules` の長さ（`LIFT_MODULE_MAX_CONN` と同じ 6。`main.cpp` の `static_assert`）・`LiftController`／`LiftArbiter` が覚える接続の数（画面 4＋上部モジュール 6＋物理ボタン 1） |
+| **`decode_ceiling`**・**`LiftController::on_ceiling`**（`cmd_codec.h`・`lift_controller.h`） | `t: "ceiling"` を読む・天井の値の出どころになれる接続のものだけ覚える（`WP-LIFT-13`） |
+| **`GotoMsg`**・**`decode_goto`**・**`LiftController::on_goto`**・**`GotoInfo`**・**`GotoStatus`**・`LiftState::goto_info`（`state.goto`。`goto` は C++ の予約語）（`cmd_codec.h`・`lift_controller.h`・`lift_decide.h`） | `t: "goto"` を読む・受け付ける（持ち主の規則は `hold` と同じ）・最後の `goto` の記録（`WP-LIFT-14`） |
+| **`ModuleRole`**（`CONTROL`・`OBSERVE`）・**`ModuleOperator`**（`HUMAN`・`AUTO`）・**`ModuleInfo`**（`lift_decide.h`） | `hello` の `role`・`operator` と、`state.modules` の 1 要素（`LiftState::modules`・`module_count`・`owner_name`・`owner_operator`・`homed`・`ceiling_from`） |
+| **`HelloMsg`** の `role`・`op`・`busy_label`・`sensor_explicit`・`ip`（`cmd_codec.h`） | `sensor_explicit` は `ceiling_sensor` を明示したか（天井の値の出どころにできるのは明示した接続だけ）。`ip` は JSON には載らず `main.cpp` が入れる |
+| **`LIFT_MODULE_LIST_MAX`**・**`LIFT_CONN_SLOTS`**（`lift_decide.h`） | `state.modules` の長さ（`LIFT_MODULE_MAX_CONN` と同じ 6。`main.cpp` の `static_assert`）・`LiftController`／`LiftArbiter` が覚える接続の数（画面 4＋上部モジュール 6＋物理ボタン 1） |
 
 **測定機構（2026-11-17。fk-system が確かめ済み。`WP-LIFT-18`・`WP-LIFTUI-06`・`WP-CAM-15`）で足すもの**。フィールドは [-protocol-arm.md](DetailedDesign-protocol-arm.md) が正:
 
@@ -315,11 +316,11 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`env:esp32dev_ota`** | `platformio.ini` | `extends = env:esp32dev`・`upload_protocol = espota`・`upload_port = hve-lift.local` | 無線でのファームの更新（`WP-LIFT-23`）。`env:esp32dev_manual` には入れない |
 | **`update`**（`/ws/ui` の昇降部 → 画面のフレーム。`phase`: `start` ／ `failed`） | `main.cpp`・`app.js` | `{"type":"update","phase":"start"}` ／ `{"type":"update","phase":"failed"}` | [-ota.md](DetailedDesign-ota.md) §6（`WP-LIFT-23`）。`/ws/module` には送らない |
 | **`LiftController::update_allowed`**・**`begin_update`**・**`end_update`** | `lift_controller.h` | 更新してよいか・始める・終える（失敗のとき）。`update_allowed` は持ち主がいない・`goto` の実行中でない・直近の `step` のモータへの出力が 0 のすべてを満たすとき真 | [-ota.md](DetailedDesign-ota.md) §2・§3（`WP-LIFT-23`） |
-| ピン・PWM の定数 | `config.h` | 旧版のまま | 旧版 §5 |
-| **`ENC_A_PIN`** / **`ENC_B_PIN`** | `config.h` | 25 / 26 | **仮**（[-hardware.md](DetailedDesign-hardware.md) §1.1） |
+| モータ・下端のピン | `config.h` | DIR 27・PWM 14・下端 32・`MOTOR_DIR_UP_LEVEL` = `false` | [-hardware.md](DetailedDesign-hardware.md) §1（2026-10-16 に旧版から付け替え。向きは 2026-10-26 に実機で確認）。PWM は上の `PWM_RESOLUTION` / `PWM_FREQ_HZ` |
+| **`ENC_A_PIN`** / **`ENC_B_PIN`** | `config.h` | 25 / 26 | [-hardware.md](DetailedDesign-hardware.md) §1.1（2026-10-27 に実機で高さが測れた） |
 | **`ENC_PPR`** | `config.h` | 360 | E6A2-CW3C（2026-10-25 確定。[-hardware.md](DetailedDesign-hardware.md) §1.1） |
 | **`ENC_GLITCH_FILTER_NS`** | `config.h` | 1000 | **仮**（PCNT のノイズ除去） |
-| **`ENC_UP_SIGN`** | `hal_core.h` | +1 | **仮**（上昇で数が増える向き。実機で確かめる） |
+| **`ENC_UP_SIGN`** | `hal_core.h` | +1 | 上昇で数が増える向き（2026-10-27 に実機で、上げると高さが増えた） |
 | **`LIFT_UM_PER_COUNT`** | `hal_core.h` | **26**（設計値。エンコーダ 1 周の上昇 37.5 mm ÷ (4 × `ENC_PPR`)。µm にして整数で持つ。`WP-LIFT-09` で反映） | spec `H-V12`。[-hardware.md](DetailedDesign-hardware.md) §1.1。`WP-MEAS-01` で全行程を測って直す |
 | **`HOME_SLACK_MM`** | `hal_core.h` | 50 | **仮**（`P-14`。2026-10-28 に 20 → 50。20 では下端スイッチが押されたまま 23 mm 上がって故障と判定し、上昇も下降もできなくなった。`LIFT_HOME_ACCEPT_MM` より小さく〈`static_assert`〉） |
 | **`LIFT_BOTTOM_DEBOUNCE_MS`** | `hal_core.h` | 30 | **仮**（2026-10-28。これより短い「押された」は数えない。下降の `BOTTOM` には使わない） |
@@ -363,8 +364,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | `video_out_height` | 480 | spec `H-V9` |
 | `video_fps` / `video_jpeg_quality` | 10 / **60** | **仮**（2026-12-12 に 80 → 60。UnitV2 の無線が実測で約 6 Mbps しか出ず、映像 2 本で詰まった〈ImplementationPlan 行 20〉。spec `H-V10`「帯域の数割に収まる範囲で画質を上げる」。1 コアで約 10 fps。上限は `WP-MEAS-03`） |
 | **`video_send_timeout_ms`** | 5000 | **仮**（1 枚の書き込みがこれを超えた接続を捨てる。[DetailedDesign.md](DetailedDesign.md) §4.4。無線の一時的な途切れで切らない長さ） |
-| `settings_path` | `/home/m5stack/hve_data/settings.json` | 実機調査（root で動かすので `~` を使わない。ルートに 117 MB 空き）。**ピッチ・ヨーの 2 軸だけを保存する** |
-
+| `settings_path` | `/home/m5stack/hve_data/settings.json` | 実機調査（root で動かすので `~` を使わない。ルートに 117 MB 空き）。**ピッチ・ヨーの 2 軸の速さと、白線のセンサのしきい値（`yaw_line`。2026-12-02）を保存する**（昇降の設定は昇降部） |
 | **`idle_save_ms`** | 1800000 | spec [Spec-power.md](../spec/Spec-power.md) §1（30 分。2026-11-10 ユーザー決定） |
 | **`ap_absent_ms`** | 60000 | **仮**（`H-V16`。機体の無線が見えない状態がこれだけ続いたら「飛んでいない」） |
 | **`power_save_pitch_deg`** | 0 | **仮**（`H-V15`。力を抜く前に動かす角度） |
@@ -394,7 +394,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 
 | 名前 | 置き場 | 値 | 出どころ |
 | --- | --- | --- | --- |
-| `IO_BAUD` | `io_core/io_codec.h` | 115200 | M5 文書の例。**16 MHz の UNO では誤差 約 2 %。化けるなら 57600 に下げ、`io_baud` と揃える**（`WP-MEAS-06`） |
+| `IO_BAUD` | `io_core/io_codec.h` | 115200 | M5 文書の例。16 MHz の UNO では誤差 約 2 % だが、**2026-10-07 の実機で化け・取りこぼし 0**（[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。`io_baud` と揃える |
 | `IO_LINE_MAX` | `io_codec.h` | 32 | `M 65535 -1800 -680` が 20 文字（`R 65535` は 7 文字） |
 | `IO_CMD_TIMEOUT_MS` | `io_controller.h` | 300 | **仮**（`io_cmd_period_ms` の 6 倍） |
 | `YAW_HSPS_ABS_MAX` | `io_controller.h` | 680 | 60 deg/s × 4096 ÷ 360 ≒ 683（`axis_speed_abs_max_dps` と揃える） |
@@ -405,7 +405,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | `SERVO_PULSE_MIN_US` / `SERVO_PULSE_MAX_US` | `config.h` | 900 / 2100 | **仮**（±60° に当たる範囲。この外側へパルスを出さない） |
 | `IO_STEP_TICK_US` | `config.h` | 100 | **仮**（680 半ステップ毎秒なら約 1.47 ms ごとに刻む。その 1/14 の細かさ） |
 | `YAW_PINS` / `YAW_HALF_STEP_SEQUENCE` | `config.h` | D4〜D7 ／ 旧版と同じ並び | [-hardware.md](DetailedDesign-hardware.md) §2.2・旧版の実機確認 |
-| `SERVO_PIN` | `config.h` | 9 | **仮** |
+| `SERVO_PIN` | `config.h` | 9 | 実機で確認（2026-10-07。[-hardware.md](DetailedDesign-hardware.md) §2.2） |
 | `SRF02_ADDR` | `config.h` | 0x72 | **この個体の値**（工場出荷は 0x70。2026-10-07 実機。旧版の実機でも 0x72）。個体を替えたら確かめる |
 | `SRF02_PERIOD_MS` | `config.h` | 70 | SRF02（1 回 約 66 ms。65 ms より早く始めない） |
 | `SRF02_WIRE_TIMEOUT_US` | `config.h` | 25000 | **仮** |
@@ -434,7 +434,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | `CEILING`（停止理由） | `ceil_ok` が偽 | `CEILING_NEAR` / `CEILING_STALE` に分けた |
 | `LIFT_WS_PATH` | `/ws` | `LIFT_WS_UI_PATH` / `LIFT_WS_MODULE_PATH` |
 | `ceiling_permission` | カメラ部の天井の許可の計算 | 廃止（昇降部の `ceiling_check`） |
-| `ceiling_margin_mm` / `ceiling_stale_ms` | カメラ部のパラメータ | `CEILING_MARGIN_MM` / `CEILING_STALE_MS`（昇降部） |
+| `ceiling_margin_mm` / `ceiling_stale_ms` | カメラ部のパラメータ（`params.toml`） | 昇降部へ移した。`ceiling_margin_mm` は**昇降部の設定**の欄として同じ名前を使う（既定 `CEILING_MARGIN_MM_DEFAULT`。§5.1）・`CEILING_STALE_MS` |
 | `lift_ws_url` | 昇降部の WS の URL | `lift_host` / `lift_mdns_name` / `lift_port`（パラメータ）と `LIFT_WS_MODULE_PATH`（定数） |
 | `rpi_hw.py` の定数（`SG90_*`・`YAW_*`・`SRF02_*`・`LGPIO_CHIP`・`PWM_BASE` 等） | ラズパイの実物 | 廃止（ヨー・ピッチ・天井は Arduino） |
 | `srf02_i2c_addr` / `srf02_ranging_wait_ms` | カメラ部のパラメータ | Arduino の `SRF02_ADDR` / `SRF02_PERIOD_MS` |

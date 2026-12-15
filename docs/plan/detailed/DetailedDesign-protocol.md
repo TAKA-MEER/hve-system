@@ -1,6 +1,7 @@
 # 通信（v2）
 
-[DetailedDesign.md](DetailedDesign.md) §2・§3 の詳細。**th-system とは何も通信しない**（spec [Spec.md](../spec/Spec.md) §4 `HD-1`）。
+[DetailedDesign.md](DetailedDesign.md) §2・§3 の詳細。**th-system とは通信しない。例外は、昇降部が th-system のラズパイへ警告の音の頼みを UDP で送ることだけ**（spec [Spec.md](../spec/Spec.md) §4 `HD-1`。形は [-warn.md](DetailedDesign-warn.md)）。
+**この文書は画面 ⇔ 昇降部・カメラモジュールと、UART を扱う。**ほかのシステムが繋ぐ口は [-protocol-modules.md](DetailedDesign-protocol-modules.md)（昇降部）・[-protocol-arm.md](DetailedDesign-protocol-arm.md)（アームの制御器）・[-protocol-ss.md](DetailedDesign-protocol-ss.md)（カメラモジュール）。
 値の名前と仮値は [-names.md](DetailedDesign-names.md)。旧版は [archive/v1/detailed/DetailedDesign-protocol.md](../archive/v1/detailed/DetailedDesign-protocol.md)。
 
 ---
@@ -10,9 +11,9 @@
 | 経路 | 方式 | 向き | 周期 | 鮮度の判定 |
 | --- | --- | --- | --- | --- |
 | 昇降部の画面 → 昇降部 | WS `/ws/ui` | `hold` / `release` | 押している間 `ui_hold_period_ms` ごと | 昇降部: 持ち主の `hold` が `LIFT_CMD_TIMEOUT_MS` 届かなければ停止（[DetailedDesign.md](DetailedDesign.md) §3.3） |
-| カメラモジュール → 昇降部 | WS `/ws/module` | `hello`（繋いだら 1 度）・`hold` / `release` | 昇降を動かしている間 `lift_cmd_period_ms` ごと。**止まっている間は送らない** | 同上 |
+| カメラモジュール → 昇降部 | WS `/ws/module` | `hello`（繋いだら 1 度）・`hold` / `goto` / `release`・`ceiling` | 昇降を動かしている間、命令を `lift_cmd_period_ms` ごと。**止まっている間は `ceiling`（天井の値だけ）を同じ周期で送る**（2026-11-06 から。[-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.3） | 同上 |
 | 昇降部 → 両方 | `/ws/ui`・`/ws/module` | `state` | `LIFT_STATE_PERIOD_MS` | 画面: `ui_state_timeout_ms`、カメラモジュール: `lift_state_timeout_ms` 届かなければ「接続切れ」／`LINK_LOST` |
-| ブラウザ ⇔ カメラモジュール | WS `/ws` | 旧版と同じ（`hold` / `release` / `zoom` ／ `state`）。**2026-12-05 に `look`・`release_look`・`view_reset` を足す**（[-ui-th.md](DetailedDesign-ui-th.md) §2・§3） | 旧版と同じ（`look` は触れている間 100 ms ごと） | 旧版と同じ（`look` も `hold_timeout_ms`） |
+| ブラウザ ⇔ カメラモジュール | WS `/ws` | 旧版と同じ（`hold` / `release` / `zoom` ／ `state`）。**`touch`・`lift_goto`（§4.1）・`look`・`release_look`・`view_reset`（2026-12-05。[-ui-th.md](DetailedDesign-ui-th.md) §2・§3）を足した** | 旧版と同じ（`look` は触れている間 100 ms ごと） | 旧版と同じ（`look` も `hold_timeout_ms`） |
 | カメラモジュール → ブラウザ | HTTP `:8080/stream`（`hve_video`） | 映像（MJPEG・480p） | `video_fps` | — |
 | カメラモジュール → ブラウザ | HTTP `GET :8080/snapshot`（`hve_video`） | **静止画**（カメラの JPEG 1280×720 そのまま。spec `H-U9`） | 静止画のボタンを押したときだけ | 無ければ 503 |
 | UnitV2 → Arduino | UART（`/dev/ttyS1`・`IO_BAUD`） | `M` 行 | **常に `io_cmd_period_ms` ごと**（止まっている間も。生存確認を兼ねる） | Arduino: `IO_CMD_TIMEOUT_MS` 届かなければヨーを止める（[DetailedDesign.md](DetailedDesign.md) §3.4） |
@@ -27,7 +28,7 @@
 
 すべて UTF-8 の JSON テキスト 1 フレーム 1 メッセージ。`t` で種類を区別する。
 
-**上部モジュールが 1 台の前提の、いまの実物の形。**複数の上部モジュール（fk-system・ss-system）・状態を読むだけの接続・目標の高さへの移動・測定機構を足す案は [-protocol-modules.md](DetailedDesign-protocol-modules.md)（2026-11-05。fk-system・ss-system が確かめ済み。作業パケットは `WP-LIFT-13` ほか）。
+**ここは `hold`・`release` と `state` の基本の形。**複数の上部モジュール・状態を読むだけの接続・目標の高さへの移動（`goto`）・止まっている間の `ceiling` は [-protocol-modules.md](DetailedDesign-protocol-modules.md)、測定機構（`arm`）は [-protocol-arm.md](DetailedDesign-protocol-arm.md) が正（どちらも実装済み）。
 
 ### 2.1 画面・上部モジュール → 昇降部
 
@@ -39,13 +40,13 @@
 
 | フィールド | 値 |
 | --- | --- |
-| `hello`（`/ws/module` だけ） | 繋いだら 1 度送る。**2 度目以降は無視**。`/ws/ui` で受けたら無視 |
+| `hello`（`/ws/module` だけ） | 繋いだら 1 度送る。**2 度目以降は無視**。`/ws/ui` で受けたらその接続を閉じる。`role`・`operator`・`busy_label` は [-protocol-modules.md](DetailedDesign-protocol-modules.md) §1.1 |
 | `ceiling_sensor` | 距離計を持つか。**欠けている・真偽値でない・`hello` が来ていないときは `true` とみなす**（[DetailedDesign.md](DetailedDesign.md) §3.1） |
-| `name` / `fw` | 表示とログのため（判定に使わない）。欠けてよい |
+| `name` / `fw` | 安全の判定には使わない。`name` は接続どうしの見分けに使う（同じ名前で繋ぎ直したら古い接続を閉じる。[-protocol-modules.md](DetailedDesign-protocol-modules.md) §1.2）。`fw` は表示とログ。欠けてよい |
 | `press` | 押し始めごとに送り手が 1 増やす整数（接続ごとに独立）。**その接続で前に見た値より大きければ「新しい押し始め」**（§3.3） |
 | `dir` | `up` / `down` / `stop` |
 | `speed` | 0 以上の整数 [mm/s]。昇降の目標の速さ（spec [Spec-ui.md](../spec/Spec-ui.md) §1。**2026-10-15 に `duty`（%）から替えた**）。**昇降部は設定の下限〜上限に丸めない**（丸めは送り手の画面の役。昇降部は 0〜`LIFT_SPEED_ABS_MAX_MM_S` に丸める）。`duty` だけの `hold` は読めない `hold` として捨てる |
-| `ceiling` | **距離計を持つ接続の `hold` だけ**意味を持つ。`status` は `MEASURED` / `TOO_NEAR` / `NO_ECHO` / `READ_ERROR`。`mm` は `MEASURED` のときだけ。`age_ms` は送るその瞬間の読み値の古さ。**欠けている・読めない・知らない `status`・型の違う中身は、`hold` を捨てずに `MISSING`（→ `CEILING_STALE`）として受け取る**（捨てると前の `hold` の値で最長 `LIFT_CMD_TIMEOUT_MS` 動き続けるので、その場で止める） |
+| `ceiling` | **距離計を持つ接続の `hold`・`goto` だけ**意味を持つ。`status` は `MEASURED` / `TOO_NEAR` / `NO_ECHO` / `READ_ERROR`。`mm` は `MEASURED` のときだけ。`age_ms` は送るその瞬間の読み値の古さ。**欠けている・読めない・知らない `status`・型の違う中身は、`hold` を捨てずに `MISSING`（→ `CEILING_STALE`）として受け取る**（捨てると前の `hold` の値で最長 `LIFT_CMD_TIMEOUT_MS` 動き続けるので、その場で止める） |
 
 **読めない JSON・知らない `t`・`ceiling` 以外のフィールドが欠けている・型の違う `hold` は捨てる**（持ち主の `hold` が途絶えれば `LIFT_CMD_TIMEOUT_MS` で止まる）。
 **`/ws/ui` で `hello` を受けたら、昇降部はその接続を閉じる**（[DetailedDesign.md](DetailedDesign.md) §3.1）。
@@ -55,25 +56,29 @@
 
 ```json
 {"t":"state","seq":88,"dir":"up","duty":52,"speed":40,"speed_meas":39,"reason":"NONE",
- "bottom":false,"height_mm":812,"height_ok":true,"top_detect":false,
- "ceiling":{"used":true,"status":"MEASURED","mm":1450,"age_ms":95,"ok":true,"reason":"NONE"},
- "owner":"module","ui_clients":1,"module":{"connected":true,"ceiling_sensor":true,"ip":"192.168.5.23","name":"hve-cam"},
- "provisional":["CEILING_MARGIN_MM","CEILING_STALE_MS","LIFT_MAX_RUN_PCT"],"fw":"0.2.0"}
+ "bottom":false,"height_mm":612,"height_ok":true,"homed":true,"top_detect":true,
+ "ceiling":{"used":true,"status":"MEASURED","mm":1450,"age_ms":95,"ok":true,"reason":"NONE","from":"hve-cam","standalone":"USE"},
+ "owner":"module","owner_name":"hve-cam","owner_operator":"human","ui_clients":1,
+ "modules":[{"name":"hve-cam","role":"control","operator":"human","ceiling_sensor":true,"busy_label":null,"ip":"192.168.5.23","fw":"0.2.0"}],
+ "goto":null,"arm":{"attached":null,"link":null,"confirm":null,"out":null},"warn":{"on":true,"audible":"ok","reason":""},
+ "provisional":["CEILING_STALE_MS","LIFT_MAX_RUN_PCT"],"cmd_age_ms":40,"fw":"0.2.0"}
 ```
+
+`homed`・`ceiling.from`・`ceiling.standalone`・`owner_name`・`owner_operator`・`modules`・`goto` は [-protocol-modules.md](DetailedDesign-protocol-modules.md) §3、`arm` は [-protocol-arm.md](DetailedDesign-protocol-arm.md) §7 が正。
 
 | フィールド | 値 |
 | --- | --- |
 | `dir` / `duty` | **実際にモータへ出している**方向・デューティ（`SpeedLoop` の出力） |
 | `speed` / `speed_meas` | 目標の速さ・エンコーダで測った速さ [mm/s]（`speed_meas` は上向きが正） |
 | `reason` | 停止理由（[-names.md](DetailedDesign-names.md) §3）。動いていれば `NONE` |
-| `bottom` / `height_mm` / `height_ok` | 旧版と同じ形。**高さはエンコーダから**（[DetailedDesign.md](DetailedDesign.md) §4.1.1）。`height_ok` は**原点を取る前・下端スイッチの故障のとき `false`**。`W-1` の間は判定に使わない |
-| `top_detect` | 上端の検知が有効か。**`W-1` の間は常に `false`**。`false` のとき両方の画面が「上端の検知: 一時無効」を出す |
-| `ceiling.used` | いまの持ち主の命令に天井の値を使っているか（持ち主が距離計を持つ上部モジュールのとき `true`） |
-| `ceiling.status` / `mm` / `age_ms` | 持ち主の最後の `hold` に載っていた天井の値。古さは受け取ってからの経過を足したもの。持ち主がいなければ、上部モジュールの最後の `hold` の値（無ければ `null`） |
+| `bottom` / `height_mm` / `height_ok` | 旧版と同じ形。**高さはエンコーダから**（[DetailedDesign.md](DetailedDesign.md) §4.1.1）。`height_ok` は**原点を取る前・下端スイッチの故障のとき `false`**（そのときは上昇しない） |
+| `top_detect` | 上端の検知が有効か（上端の閾値 `LIFT_TOP_MM` が設定されていれば `true`。いまは `true`）。`false` のとき両方の画面が「上端の検知なし」を出す。偽の昇降部（偽物のモード）は常に `false` |
+| `ceiling.used` | いまの持ち主の命令に天井の値を使っているか（自分の値でも、ほかの上部モジュールから借りた値でも `true`） |
+| `ceiling.status` / `mm` / `age_ms` | 判定に使った天井の値。古さは受け取ってからの経過を足したもの。**値が無い周期の `ceiling` は `{"standalone":"…"}` だけ**（[-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.5） |
 | `ceiling.ok` / `reason` | `ceiling_check()` の結果。`reason` は `NONE` / `CEILING_NEAR` / `CEILING_STALE` / `OUT_OF_RANGE`（反射なし。`ok` は `true`） |
-| `owner` | `ui` / `module` / `button`（点検用の物理ボタン。2026-10-29。[DetailedDesign.md](DetailedDesign.md) §4.1.3） / `null` |
+| `owner` | `ui` / `module` / `button`（点検用の物理ボタン。2026-10-29。[DetailedDesign.md](DetailedDesign.md) §4.1.3） / `arm`（アームの制御器） / `null` |
 | `ui_clients` | `/ws/ui` に繋いでいる画面の数 |
-| `module` | 上部モジュールの接続。`connected` が `false` なら他は `null` |
+| `cmd_age_ms` | 持ち主の最後の命令を受けてからの経過 |
 | `provisional` | 仮値のまま動いている昇降部の定数名（`DD-3`） |
 | `warn` | 警告の音（`WP-LIFT-25`。[-warn.md](DetailedDesign-warn.md) §4）。`{"on":bool,"audible":"none"｜"wait"｜"ok"｜"no","reason":""}`。`on` は動いている間だけ真。`audible` が `no` のときだけ `reason` に理由（`no_reply`・`not_playing`・`muted`・`preempted`・`no_audio`。th の返事の値はそのまま）が出る。**鳴らなくても昇降機はそのまま動く**（動き出す前の待機は無い。2026-12-10 改定）。欄が無い古いファームでは画面は何も出さない |
 
@@ -82,32 +87,32 @@
 | メソッド | パス | 中身 |
 | --- | --- | --- |
 | `GET` | `/` と画面のファイル | 昇降部の画面（埋め込み。[DetailedDesign.md](DetailedDesign.md) §4.2） |
-| `GET` | `/api/settings` | `{"settings":{"lift_up":{…},"lift_down":{…},"motor_max_pct":50,"ceiling_standalone":true,"ceiling_margin_mm":500},"using_defaults":false}` |
-| `PUT` | `/api/settings` | `{"lift_up":{"min":10,"max":60,"init":30},"lift_down":{…},"motor_max_pct":50}`（速度は **mm/s**、`motor_max_pct` は %）をまるごと置き換える（**3 つとも必須**）。検証に通らなければ `400` と `errors` を返し、**保存しない** |
+| `GET` | `/api/settings` | `{"settings":{"lift_up":{…},"lift_down":{…},"motor_max_pct":50,"ceiling_standalone":true,"ceiling_margin_mm":500,"camera_base_mm":2455},"using_defaults":false}` |
+| `PUT` | `/api/settings` | `{"lift_up":{"min":10,"max":200,"init":100},"lift_down":{…},"motor_max_pct":50,"ceiling_standalone":true,"ceiling_margin_mm":500,"camera_base_mm":2455}`（速度は **mm/s**、`motor_max_pct` は %）。**`lift_up`・`lift_down`・`motor_max_pct` は必須、残りの 3 つは欠けてよい**（下）。検証に通らなければ `400` と `errors` を返し、**保存しない** |
 
-検証（`lift_settings`）: 3 項目が揃う／`min ≦ init ≦ max`／0〜`LIFT_SPEED_ABS_MAX_MM_S` の整数（mm/s）／`motor_max_pct` は `LIFT_MOTOR_MAX_PCT_MIN`（10）〜`LIFT_DUTY_ABS_MAX_PCT`（100）の整数（2026-10-16。spec [Spec-ui.md](../spec/Spec-ui.md) §2.1）。**昇降部が自分で検証する**（カメラモジュール側の検証は便宜のため）。
+検証（`lift_settings`）: 必須の 3 項目が揃う／`min ≦ init ≦ max`／0〜`LIFT_SPEED_ABS_MAX_MM_S` の整数（mm/s）／`motor_max_pct` は `LIFT_MOTOR_MAX_PCT_MIN`（10）〜`LIFT_DUTY_ABS_MAX_PCT`（100）の整数（2026-10-16。spec [Spec-ui.md](../spec/Spec-ui.md) §2.1）。**昇降部が自分で検証する**（カメラモジュール側の検証は便宜のため）。
 保存は NVS（`Preferences` の名前空間 `LIFT_NVS_NAMESPACE`）。読めない・検証を通らないときは既定値で動き、`using_defaults` を `true` にする。
-**`motor_max_pct` が無い古い形で保存されていたら、検証を通らないので全体が既定値（`motor_max_pct` は 50）になる**（実機にはまだ mm/s の設定を保存していないので、移し替えは作らない）。
+**`motor_max_pct` が無い古い形で保存されていたら、検証を通らないので全体が既定値（`motor_max_pct` は 50）になる**（移し替えは作らない）。
 
 **`ceiling_standalone`**（真偽値。単体の操作でも天井で止めるか。既定 `true`。2026-11-06。spec [Spec-ui.md](../spec/Spec-ui.md) §2.2・[-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.5）は、`motor_max_pct` と違って**欠けていてもよい**:
-- **NVS に保存した形に無い**（このファームより前に保存した）→ **`true` として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。新しい欄を足しただけで、保存してある速さ・出力の上限を既定値に戻さないため。
+- **NVS に保存した形に無い**（このファームより前に保存した）→ **既定の `true` として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。新しい欄を足しただけで、保存してある速さ・出力の上限を既定値に戻さないため。
 - **`PUT` の本文に無い**（`WP-CAM-11` より前のカメラモジュールからの中継）→ **いま保存している値を保つ**（`true` に戻さない）。真偽値でない値は `400`。
 
 **`ceiling_margin_mm`**（整数 mm。天井の閾値。既定 `CEILING_MARGIN_MM_DEFAULT` = 500・`CEILING_MARGIN_MM_MIN` 150〜`CEILING_MARGIN_MM_MAX` 3000。2026-11-06。spec [Spec-ui.md](../spec/Spec-ui.md) §2.3）も `ceiling_standalone` と同じく**欠けていてもよい**:
 - **NVS に無い** → **500 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。
 - **`PUT` の本文に無い**（`WP-CAM-12` より前のカメラモジュール・`WP-LIFTUI-05` より前の画面）→ **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`500.5`・`"500"` も誤り）で、**ほかの項目も保存しない**。
-- 判定（`ceiling_check`）は固定の `CEILING_MARGIN_MM` ではなく、**設定の値**を使う（`MEASURED` で `mm ≦ ceiling_margin_mm` → `CEILING_NEAR`）。上部モジュールからの命令・単体の操作の両方。**`PUT` が通った次の周期から**新しい値で判定する（動いている最中に大きくしたら、その場で止まりうる）。
-- `state.provisional` から `CEILING_MARGIN_MM` を外す（設定で変えられる値になったため。既定の値を実測で決めることは spec `H-V8` に残る）。
+- 判定（`ceiling_check`）は固定の値ではなく、**設定の値**を使う（`MEASURED` で `mm ≦ ceiling_margin_mm` → `CEILING_NEAR`）。上部モジュールからの命令・単体の操作の両方。**`PUT` が通った次の周期から**新しい値で判定する（動いている最中に大きくしたら、その場で止まりうる）。
+- `state.provisional` には載せない（設定で変えられる値になったため。既定の値を実測で決めることは spec `H-V8` に残る）。
 
-**`camera_base_mm`**（整数 mm。下端でのカメラの高さ。既定 `CAMERA_BASE_MM_DEFAULT` = 2455（2026-12-07 に 1800 から）・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000。2026-12-05。spec [Spec-ui.md](../spec/Spec-ui.md) §2）も `ceiling_margin_mm` と同じく**欠けていてもよい**: **NVS に無い** → **1800 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。**`PUT` の本文に無い** → **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`1800.5`・`"1800"` も誤り）で、**ほかの項目も保存しない**。判定には使わない（表示だけ）。
+**`camera_base_mm`**（整数 mm。下端でのカメラの高さ。既定 `CAMERA_BASE_MM_DEFAULT` = 2455（2026-12-07 に 1800 から）・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000。2026-12-05。spec [Spec-ui.md](../spec/Spec-ui.md) §2）も `ceiling_margin_mm` と同じく**欠けていてもよい**: **NVS に無い** → **既定の 2455 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。**`PUT` の本文に無い** → **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`2455.5`・`"2455"` も誤り）で、**ほかの項目も保存しない**。判定には使わない（表示だけ）。
 
 ## 4. カメラモジュールの HTTP・WS（旧版からの変更だけ）
 
 | 変更 | 中身 |
 | --- | --- |
 | `GET /api/settings` | 自分のピッチ・ヨーの設定と、**昇降部から取った**昇降の設定をまとめて返す（4 軸 ＋ 昇降部の `motor_max_pct`）。昇降部に繋がらないときは `503` |
-| `PUT /api/settings` | 4 軸と `motor_max_pct`・`ceiling_standalone`・`ceiling_margin_mm`（2026-11-06。`GET` でも昇降部の値を載せる。後ろの 2 つは昇降部が対応しているときだけ中継する）をまとめて受ける。**先に全部自分で検証 → 昇降部へ `PUT`（昇降の 2 軸と `motor_max_pct`）→ 成功したら自分の 2 軸を保存**（`motor_max_pct` は自分では保存しない。持ち主は昇降部）。昇降部が `400` ならその `errors` を返し、自分も保存しない。昇降部に繋がらなければ `503` で何も保存しない |
-| `state.lift` | 昇降部の `state` のうち `dir`・`duty`・`speed`・`speed_meas`・`reason`・`bottom`・`height_mm`・`height_ok`・`top_detect`・`owner`・`ui_clients` を載せる。**昇降部の IP**（`lift_ip`）も載せる（画面に昇降部へのリンクを出す。[DetailedDesign.md](DetailedDesign.md) §4.6） |
+| `PUT /api/settings` | 4 軸と `motor_max_pct`・`ceiling_standalone`・`ceiling_margin_mm`・`camera_base_mm`（`GET` でも昇降部の値を載せる。後ろの 3 つは欠けてよく、昇降部が対応しているときだけ中継する）をまとめて受ける。**先に全部自分で検証 → 昇降部へ `PUT`（昇降の 2 軸と `motor_max_pct`）→ 成功したら自分の 2 軸を保存**（`motor_max_pct` は自分では保存しない。持ち主は昇降部）。昇降部が `400` ならその `errors` を返し、自分も保存しない。昇降部に繋がらなければ `503` で何も保存しない |
+| `state.lift` | 昇降部の `state` のうち `dir`・`duty`・`speed`・`speed_meas`・`reason`・`bottom`・`height_mm`・`height_ok`・`top_detect`・`owner`・`owner_name`・`owner_operator`・`ui_clients`・`ceiling_standalone` を載せる。**昇降部の IP**（`lift_ip`）も載せる（画面に昇降部へのリンクを出す。[DetailedDesign.md](DetailedDesign.md) §4.6） |
 | `state.ceiling` | 自分で測った値（`status`・`mm`・`age_ms`）と、**昇降部が返した判定**（`ok`・`reason`）。カメラモジュールは許可を計算しない。**判定は、カメラモジュールが持ち主で昇降部が判定を返しているときだけ載せ、それ以外（止まっている・別の画面が持ち主・昇降部が `ceiling` を返さない）は `ok`・`reason` を `null` にする**（昇降部と切れているときは `ok: false`・`reason: LINK_LOST`）。2026-10-07 実機: 判定が無いのに `CEILING_STALE` を入れていたので、止まっている間ずっと画面が「天井 値なし」になり、上昇ボタンも薄くなっていた |
 | 画面の天井のバッジ | **判定（`reason`）があればそれで出す。無ければ自分で測った `status` で出す**（`MEASURED` → 距離・`TOO_NEAR` → 近すぎ・`NO_ECHO` → 範囲外・`READ_ERROR`／値が無い → 値なし）。**上昇ボタンを薄くするのは、昇降部と切れているときと、判定が `ok: false` のときだけ**（判定が無いだけでは薄くしない。上昇してよいかは昇降部が決める） |
 | `state.reason` | 旧版の選び方のうち、天井の理由は昇降部の `ceiling.reason` を使う。`IO_LOST`（Arduino から行が来ない）を `LINK_LOST` の次に足す |
