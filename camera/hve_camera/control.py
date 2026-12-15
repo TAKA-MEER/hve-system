@@ -750,7 +750,7 @@ class ControlLoop:
             },
             #: 繋がっている上部モジュール（持ち主の `busy_label` を画面が引く。§1.6）
             "modules": raw.get("modules", []),
-            #: 測定機構。`out` が `true` のとき画面に「腕が出ています」を出す（Spec-ui §1.6）
+            #: 測定機構。画面が使うのは #4e の表示（`ARM_LINK`）。`out` では警告を出さない（Spec-ui §1.6）
             "arm": raw.get("arm"),
             "ceiling": {
                 "status": status,

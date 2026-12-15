@@ -879,7 +879,7 @@ class CameraApp:
             else:
                 errors.append("wlan_up: 偽物の電源の口でない")
         if "height_mm" in data or "bottom" in data:
-            # 昇降部の偽物（`hw/fake_lift.py`）だけが这些を受け取る。実物には無いので、
+            # 昇降部の偽物（`hw/fake_lift.py`）だけがこれらを受け取る。実物には無いので、
             # うっかり付けた時に 500 にしないよう理由として返す。
             lift = self._fake_lift()
             if lift is None:

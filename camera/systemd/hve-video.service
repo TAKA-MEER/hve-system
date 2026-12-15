@@ -1,6 +1,7 @@
+# 【旧版 v1（ラズパイ 4）用。v2 の UnitV2 では使わない。v2 の自動起動は camera/deploy/S86hve】
 # 映像の配信（Web カメラ → 切り出し → MJPEG）
 #
-# == 準備時に直す所（詳しくは docs/使い方.md §7）==
+# == 準備時に直す所（詳しくは docs/plan/archive/v1/使い方-ラズパイ版.md §7）==
 #   1. User= と Group=      … 作ったユーザ名。video グループに入れておく（Web カメラを開くため）
 #   2. WorkingDirectory=    … リポジトリを置いた場所
 #   3. ExecStart= の python … 仮想環境の場所

@@ -750,7 +750,7 @@ class FakeLift:
             elif out_dir == "up" and float(self.height_mm) > 0.0:
                 self.bottom = False
         if reason == "NONE" and not self.height_ok:
-            # W-1 の間は昇降部は上昇を止めないので、偽物も止めない。表示だけ
+            # 実物は上昇を止めるが、偽物は止めない（表示だけ）
             reason = "HEIGHT_UNKNOWN"
 
         if self._goto_live and self._goto is not None:
@@ -879,7 +879,7 @@ def make_app(web_dir: pathlib.Path, lift: FakeLift) -> web.Application:
         `stall` が真の間は、動かそうとすると `ENCODER_STALL` で止まる
         （命令が `stop` になるか向きが替わるまで。`MAX_RUN` と同じ数え方）。
         `height_ok` を偽にすると `HEIGHT_UNKNOWN` を出すが、止めない（表示だけ。
-        `W-1` の間は昇降部も上昇を止めないため）。
+        実物の昇降部は上昇を止める）。
         """
         lift = request.app["lift"]
         try:

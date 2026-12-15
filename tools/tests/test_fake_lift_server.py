@@ -278,7 +278,7 @@ def test_stall_stops_with_encoder_stall_until_stop_or_reverse():
 
 
 def test_height_unknown_is_shown_without_stopping():
-    """`height_ok` が偽でも止めない（表示だけ。`W-1` の間は昇降部も止めない）。"""
+    """`height_ok` が偽でも止めない（表示だけ。実物の昇降部は上昇を止める）。"""
     lift = FakeLift()
     lift.height_ok = False
     conn = module_conn(lift)
