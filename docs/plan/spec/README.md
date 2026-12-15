@@ -1,13 +1,12 @@
-# docs/plan/spec — 仕様書（v2・再設計中）
+# docs/plan/spec — 仕様書（v2）
 
 昇降機・上部カメラ制御システムの**完成形の正本**。
 
-**2026-10-06 から再設計中（ブランチ `redesign/v2` で進め、2026-10-20 に `main` へマージした）。**使用できる機器が増えたため、設計から見直す。
-**旧版（v1）は [archive/v1/spec/](../archive/v1/spec/README.md) に移した。**
-旧版は v2 を書くための材料で、**正本ではない**。v2 に取り込むと決めたものだけ、ここへ書き直して移す。
+**2026-10-06 に、使用できる機器が増えたため設計から見直したのが v2**（2026-10-20 に `main` へマージ。実装も v2 に入れ替わった）。
+**旧版（v1）は [archive/v1/spec/](../archive/v1/spec/README.md) に移した。**旧版は v2 を書くための材料で、**正本ではない**。
 
-**既存のコード（`camera/`・`firmware/`・`tools/`）のコメントにある `docs/plan/spec/`・`docs/plan/detailed/` への参照は旧版を指す。**
-読むときは `docs/plan/archive/v1/` に読み替える（v2 で実装を作り直すまでコメントは直さない）。
+コード（`camera/`・`firmware/`・`tools/`）のコメントにある `docs/plan/spec/`・`docs/plan/detailed/` への参照は、**v2（ここ）を指す**
+（旧版を指すときは `docs/plan/archive/v1/…` と書く）。
 
 ---
 
@@ -37,7 +36,9 @@
 | **何が決まっていないか** | [Spec-open.md](Spec-open.md) §2 |
 | 旧版で決めたこと・分かったこと | [archive/v1/spec/Spec-open.md](../archive/v1/spec/Spec-open.md) |
 | 先行試作・外部資料 | [source/README.md](../source/README.md) |
-| ノード名・ピン・作業パケット | [詳細設計書](../detailed/README.md) |
+| 名前・ピン・メッセージ・作業パケット | [詳細設計書](../detailed/README.md) |
+| いま省略・バイパスしている安全の項目 | [EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md)（spec は特例が無いときの姿を書く） |
+| 実装と実機確認の進み具合 | [ImplementationPlan.md](../ImplementationPlan.md) §4・§6 |
 
 ---
 
@@ -45,13 +46,13 @@
 
 | ファイル | 内容 | 状態 |
 | --- | --- | --- |
-| **[Spec.md](Spec.md)** | **本体。**対象・用語・目標・設計思想・全体構成・目次 | 初版 |
+| **[Spec.md](Spec.md)** | **本体。**対象・用語・目標・設計思想・全体構成・目次 | 更新中 |
 | **[Spec-open.md](Spec-open.md)** | **未確定事項・決定の記録・旧版からの引き継ぎ** | 更新中 |
-| [Spec-module.md](Spec-module.md) | 昇降部と上部モジュールの取り決め | 初版 |
-| [Spec-safety.md](Spec-safety.md) | 上下端と天井（検知手段・止め方） | 初版（上端はエンコーダの高さで検知。実装まで一時無効） |
-| [Spec-ui.md](Spec-ui.md) | 操作画面（カメラモジュールの画面・昇降部の画面） | 初版 |
-| [Spec-power.md](Spec-power.md) | カメラモジュールの電池と外し忘れ（無操作で省電力・電源断） | 初版（2026-11-10） |
-| [mockup/index.html](mockup/index.html) | カメラモジュールの画面の見た目（[GitHub Pages](https://taka-meer.github.io/hve-system/plan/spec/mockup/) で開ける） | v2 の実装に合わせた（2026-10-20）。昇降部の画面のモックアップは無い |
+| [Spec-module.md](Spec-module.md) | 昇降部と上部モジュールの取り決め | 更新中 |
+| [Spec-safety.md](Spec-safety.md) | 上下端と天井（検知手段・止め方）・非常停止・ファームの更新・警告の音 | 更新中（上端の検知は 2026-10-28 に実装済み） |
+| [Spec-ui.md](Spec-ui.md) | 操作画面（カメラモジュールの画面・昇降部の画面） | 更新中 |
+| [Spec-power.md](Spec-power.md) | カメラモジュールの電池と外し忘れ（無操作で省電力・電源断） | 2026-11-10 |
+| [mockup/index.html](mockup/index.html) | 画面の見た目（カメラモジュールの画面と昇降部の画面。[GitHub Pages](https://taka-meer.github.io/hve-system/plan/spec/mockup/) で開ける） | 2026-12-05 に th-system に合わせた形へ置き換えた |
 
-**領域ごとの詳細ファイル（`Spec-<領域>.md`）は、書く内容ができた時点で足す。**
+新しい領域の詳細ファイル（`Spec-<領域>.md`）は、書く内容ができた時点で足す。
 `docs/plan/README.md` の運用ルール（本体は結論と表だけ・200 行超で分割）に従う。

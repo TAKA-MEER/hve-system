@@ -4,6 +4,9 @@
 （[ImplementationPlan.md](../ImplementationPlan.md) §2）。旧版は [archive/v1/detailed/DetailedDesign-packets.md](../archive/v1/detailed/DetailedDesign-packets.md)。
 **ID は旧版の続きから振った。旧版の ID を別の意味で使わない**（`WP-MEAS-01`〜`05` だけは意味が同じなので引き継ぐ）。
 
+> **済んだパケットの中身は、渡した時点の指示の記録。**あとの決定で変わった値・文言（上端 1800 → 1145 → 845 mm、昇降の速さの上限、「機体の前を 0° にする」ボタン、「腕が出ています」の表示など）は書き換えていない。
+> **いまの値・挙動は [spec](../spec/README.md)・[-names.md](DetailedDesign-names.md)・各設計書、進み具合は [ImplementationPlan.md](../ImplementationPlan.md) §4・§6 が正。**
+
 ---
 
 ## 0. 全パケット共通の約束
@@ -12,9 +15,9 @@
 
 - **触ったファイルのコメントにある設計書への参照を v2 に直す**（`docs/plan/detailed/…` は v2 を指すようになった。旧版を指したいときは `docs/plan/archive/v1/…`）
 - **カメラモジュールのアプリ（`camera/`）は Python 3.8 で動く書き方にする**（`DD-7`）。試験は `.venv38` で回す
-- **`WAIVER(demo): W-1` のタグは台帳と 1 対 1**（[EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md)）。勝手に増やさない・消さない
+- **`WAIVER(demo): W-x` のタグは台帳と 1 対 1**（[EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md)。どれが開いているかは台帳を見る）。勝手に増やさない・消さない
 
-共通のコマンド（リポジトリ直下から。`WP-BASE-02` のあと）:
+共通のコマンド（リポジトリ直下から。Windows の PC での回し方は [CLAUDE.md](../../../CLAUDE.md)「環境の癖」）:
 
 ```bash
 pio test -d firmware/lift   -e native      # 昇降部のホスト試験
@@ -23,7 +26,8 @@ pio test -d firmware/cam_io -e native      # Arduino のホスト試験
 pio run  -d firmware/cam_io -e uno         # Arduino のビルド
 .venv38/bin/python -m pytest camera/tests  # カメラモジュール（Python 3.8）
 .venv/bin/python -m pytest tools/tests     # 道具
-node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
+node --test firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
+node --test camera/web/tests/web.test.js          # カメラモジュールの画面の純関数
 ```
 
 ## 1. 一覧
@@ -77,17 +81,34 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 | `WP-VIDEO-05` | 10 | **`hve_video` の `/snapshot` に `X-Frame-Age-Ms`** | — | 不要（実機の確認は管理担当） |
 | `WP-CAM-14` | 10 | **カメラモジュールが ss-system に開く口**（`/ws/module`・`aim`・`state`・ヨーの角度と原点・`GET /api/snapshot`。[-protocol-ss.md](DetailedDesign-protocol-ss.md)） | IO-04・VIDEO-05（取り決め） | 不要（偽物のモード） |
 | `WP-UI-06` | 10 | カメラモジュールの画面に「機体の前を 0° にする」ボタン・ss が動かしている間の表示・ヨーの向き | CAM-14（取り決め） | 不要（偽物のモード） |
+| `WP-LIFT-17` | — | **`state` の `arm` から `drum` を消す**（2026-11-14。fk-system の測定機構の変更。詳細の節は無い。[-protocol-modules.md](DetailedDesign-protocol-modules.md) §3） | — | 不要 |
+| `WP-LIFT-18` | 11 | **測定機構の #4e・確認・覚えておくこと**（昇降部のファーム。[-protocol-arm.md](DetailedDesign-protocol-arm.md)） | — | 要（電源を入れ直しても覚えているか） |
+| `WP-LIFTUI-06` | 11 | 昇降部の画面・偽の昇降部・`lift_probe` に測定機構の確認 | LIFT-18（取り決め） | 不要 |
+| `WP-CAM-15` | 11 | カメラモジュールの画面に測定機構の #4e | LIFT-18（取り決め） | 不要（偽物のモード） |
+| `WP-CAM-16` | 12 | **ピッチの遊びの片寄せ**（[DetailedDesign.md](DetailedDesign.md) §4.3.1） | — | 不要（実機の確認は管理担当と ss-system） |
+| `WP-LIFT-19` | 13 | **速さの制御の刻み・ずらし窓・係数**（[DetailedDesign.md](DetailedDesign.md) §4.1.2） | — | 不要（限界の実測は管理担当） |
+| `WP-LIFT-20` | 14 | **昇降の速さの範囲 0〜255・既定 {10, 200, 100}**（ファーム・2 つの画面・カメラモジュール・道具） | LIFT-19 | 不要（実機の確認は管理担当） |
+| `WP-LIFT-21` | 15 | **上限に当たったときの積分・前向きの下駄**（[DetailedDesign.md](DetailedDesign.md) §4.1.2） | LIFT-19 | 不要（実機の確認は管理担当） |
 | `WP-LIFTUI-07` | 16 | 昇降部の画面に「目標の高さへ」「下端へ」・停止ボタン（[-protocol.md](DetailedDesign-protocol.md) §4.1。spec Spec-ui §1.7） | LIFT-14 | 不要 |
 | `WP-CAM-17` | 16 | カメラモジュールに `lift_goto` の中継・`state.lift_goto`・画面の「目標の高さへ」「下端へ」・停止ボタン・モックアップ（[-protocol.md](DetailedDesign-protocol.md) §4.1） | LIFT-14 | 不要（偽物のモード） |
 | `WP-CAM-18` | 17 | カメラモジュールの偽物のモードを外とつなぐ: `--lift HOST:PORT`・`POST /api/fake` の `ceiling.steady`・`yaw_zero`（[DetailedDesign.md](DetailedDesign.md) §4.8） | — | 不要（偽物のモード） |
 | `WP-VIDEO-06` | 17 | `hve_video` の偽物のモードに `--frame-url`（外から 1 枚ずつ取り込む。§4.8） | — | 不要（偽物のモード） |
-| `WP-LIFTUI-08` | 17 | **偽の昇降部 2 つが下端を自分で立てる**（下降で高さ 0 → `bottom`・`BOTTOM`・原点。2026-11-24 fk-system の申し送り） | — | 不要 |
+| `WP-LIFTUI-08` | 17b | **偽の昇降部 2 つが下端を自分で立てる**（下降で高さ 0 → `bottom`・`BOTTOM`・原点。2026-11-24 fk-system の申し送り） | — | 不要 |
 | `WP-IO-05` | 18 | **UNO にヨーの原点取りの白線**（A0・`YawLine`・`Y` に `wl`・`raw`・`W` 行。[-yaw-home.md](DetailedDesign-yaw-home.md) §1・§2） | — | 不要（実機の確認は管理担当） |
 | `WP-CAM-19` | 18 | **カメラモジュールがヨーの原点を自分で取る**（`W`・`Y` を読む・`YawHome`・探す・通るたびに直す・`yaw_rehome`・`state`・偽の白線。[-yaw-home.md](DetailedDesign-yaw-home.md) §2〜§5） | IO-05（取り決め） | 不要（偽物のモード） |
 | `WP-UI-07` | 18 | カメラモジュールの画面の「ヨーの原点を取り直す」ボタン・原点取りの表示・モックアップ・`docs/使い方.md` | CAM-19（取り決め） | 不要（偽物のモード） |
 | `WP-IO-06` | 19 | **UNO が `L` 行でヨーの白線のしきい値を替える**（`parse_l_line`・`YawLine::configure`。[-yaw-home.md](DetailedDesign-yaw-home.md) §8） | — | 不要 |
 | `WP-CAM-20` | 19 | **カメラモジュールにヨーの白線のしきい値の設定**（保存・`GET`/`PUT /api/yaw_line`・`L` を送る。§8） | IO-06（取り決め） | 不要（偽物のモード） |
 | `WP-UI-08` | 19 | 設定画面に白線のセンサの今の値・白か・しきい値の欄と保存ボタン・モックアップ・`docs/使い方.md` | CAM-20（取り決め） | 不要（偽物のモード） |
+| `WP-LIFT-22` | 20 | **昇降部の設定に下端でのカメラの高さ**（`camera_base_mm`） | — | 不要 |
+| `WP-CAM-21` | 20 | カメラモジュールに `look`・視点リセット・`camera_base_mm` の中継（[-ui-th.md](DetailedDesign-ui-th.md)） | LIFT-22（取り決め） | 不要（偽物のモード） |
+| `WP-UI-09` | 20 | カメラモジュールの画面を th-system に合わせる（スティック・視点リセット・床からの高さ） | CAM-21 | 不要（実機の確認は管理担当） |
+| `WP-LIFTUI-09` | 20 | 昇降部の画面を th-system に合わせる | LIFT-22（取り決め） | 不要（実機の確認は管理担当） |
+| `WP-LIFT-23` | 21 | **昇降部のファームをネットワーク経由で更新する**（[-ota.md](DetailedDesign-ota.md)） | — | 要（昇降部） |
+| `WP-LIFT-24` | 22 | **下端を 655 mm 上げた値に揃える**（既定のカメラの高さ 2455・上端 1145） | LIFT-22 | 要（昇降部） |
+| `WP-LIFT-25` | 23 | **動いている間の警告の音**（[-warn.md](DetailedDesign-warn.md)） | — | 要（昇降部・th のラズパイ） |
+| `WP-LIFT-26` | 24 | **上端をカメラの高さ 床から 3300 mm に**（上端 845） | LIFT-24 | 要（昇降部） |
+| `WP-TOOL-01` | 25 | **映像の中継**（`tools/video_relay.py`。[DetailedDesign.md](DetailedDesign.md) §4.9） | — | 要（UnitV2） |
 
 **段階 5（2026-10-15 の設計変更）**: `WP-LIFTUI-02` と `WP-CAM-06` は取り決め（[-protocol.md](DetailedDesign-protocol.md) §2）が書いてあるので `WP-LIFT-06` と並べて進められる。**ただし `hold` の `duty` → `speed` は互換が無いので、3 つ揃えてから実機に入れる。**
 `WP-MEAS-01`（ストローク）で `LIFT_UM_PER_COUNT`（設計値は `WP-LIFT-09` で入れる）・速さの制御の係数・`LIFT_TOP_MM` を決める。
@@ -119,7 +140,7 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 17（2026-11-22。偽物のモードを外とつなぐ。fk-system のシミュレーション。[DetailedDesign.md](DetailedDesign.md) §4.8。同日に fk-system が形を確かめた）**: `WP-CAM-18` と `WP-VIDEO-06` は並べてよい。**偽物のモードだけの変更で、本物の経路・取り決めは変えない**（UnitV2・ESP32 への配備は要らない）。入ったら fk-system に知らせる。
 
-**段階 17（2026-11-24。fk-system の申し送り: fk は偽の昇降部を相手に下げ終われない）**: `WP-LIFTUI-08` だけ。道具と偽物だけで、ファーム・画面・プロトコルは変えない。マージしたら fk の実装管理担当に知らせる。
+**段階 17b（2026-11-24。番号が段階 17 と重なっていたので 2026-12-16 に分けた。fk-system の申し送り: fk は偽の昇降部を相手に下げ終われない）**: `WP-LIFTUI-08` だけ。道具と偽物だけで、ファーム・画面・プロトコルは変えない。マージしたら fk の実装管理担当に知らせる。
 
 **段階 18（2026-12-01。ヨーの原点取り。spec [Spec-ui.md](../spec/Spec-ui.md) §1.4・[-yaw-home.md](DetailedDesign-yaw-home.md)）**: `WP-IO-05` と `WP-CAM-19` は取り決め（§2 の行の形）が書いてあるので並べてよい。`WP-UI-07` は `WP-CAM-19` の取り決め（`yaw_rehome`・`state` の欄）で並べて始めてよいが、マージは `WP-CAM-19` のあと。**互換**: 古い `hve_camera` は 5 欄の `Y` を捨てて向きが読めなくなるので、**`WP-IO-05` と `WP-CAM-19` は揃えて実機に入れる**。新しい `hve_camera` は古い `Y` を読む（原点は探さず `NO_SENSOR`）。**実機に入ったら ss-system に知らせる**（原点は自動になり、起動後しばらくヨーが自分で回る・`yaw_home` の欄）。
 
@@ -296,7 +317,7 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 ### `WP-MEAS-*` 測定
 
-旧版の [`WP-MEAS-*`](../archive/v1/detailed/DetailedDesign-packets.md) と同じ。v2 で変わる点: `WP-MEAS-01` は**上端の検知が無い（`W-1`）ので、上昇は人が見ながら短く行う**。`WP-MEAS-04` の天井の余裕・古さは昇降部の定数（`CEILING_MARGIN_MM`・`CEILING_STALE_MS`）を置き換える。**`WP-MEAS-03` は th-system を動かしながら 480p の映像を流し、`video_jpeg_quality`・`video_fps` の上限を決める**（spec `H-V10`・`H-A8`。高画質の映像 `H-V11` は測らない）。
+旧版の [`WP-MEAS-*`](../archive/v1/detailed/DetailedDesign-packets.md) と同じ。v2 で変わる点: `WP-MEAS-01` は、上端の検知（いまは 845 mm）が機構の上端より手前で効くかを先に確かめてから全行程を動かす（上昇は人が見ながら）。`WP-MEAS-04` の天井の余裕・古さは昇降部の値（`CEILING_MARGIN_MM_DEFAULT`〈設定 `ceiling_margin_mm` の既定〉・`CEILING_STALE_MS`）を置き換える。**`WP-MEAS-03` は th-system を動かしながら 480p の映像を流し、`video_jpeg_quality`・`video_fps` の上限を決める**（spec `H-V10`・`H-A8`。高画質の映像 `H-V11` は測らない）。
 
 ### `WP-LIFT-05` 高さをエンコーダにする
 

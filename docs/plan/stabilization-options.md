@@ -1,6 +1,6 @@
 # stabilization-options — 揺れ対策の各案の詳細
 
-[stabilization.md](stabilization.md) の詳細。**検討メモ（spec ではない）。**
+[stabilization.md](stabilization.md) の詳細。**検討メモ（spec ではない）。旧版（v1。ラズパイ 4 ＋ Web カメラ）の時期に書いた**ので、重さや構成の前提は v2（UnitV2）に当てはまらない。
 
 ---
 

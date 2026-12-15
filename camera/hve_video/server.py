@@ -14,7 +14,7 @@ from hve_video.pipeline import VideoPipeline
 
 # MJPEG の区切り（multipart/x-mixed-replace の boundary）
 STREAM_BOUNDARY = "hveframe"
-# /zoom を受け付ける接続元（protocol §1。hve_camera と同じラズパイからだけ）
+# /zoom を受け付ける接続元（protocol §1。同じ機器で動く hve_camera からだけ）
 ZOOM_PEER = "127.0.0.1"
 
 log = logging.getLogger(__name__)

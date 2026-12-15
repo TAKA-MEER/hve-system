@@ -264,7 +264,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
     <button data-v="yawSearch">原点を探している</button>
     <button data-v="yawFail">原点が見つからない</button>
     <button data-v="button">物理ボタンで操作中</button>
-    <button data-v="meas">測定操作中・腕が出ている</button>
+    <button data-v="meas">測定操作中</button>
     <button data-v="power">省電力中</button>
     <button data-v="arm">測定機構の確認</button>
   </span>
@@ -320,7 +320,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
             <div class="sub" id="camCeil">天井まで <b>1200 mm</b></div>
           </div>
           <div class="goto">
-            <label>目標（床から mm）<input type="number" id="camTarget" value="2400" inputmode="numeric"></label>
+            <label>目標（床から mm）<input type="number" id="camTarget" value="2600" inputmode="numeric"></label>
             <div class="toggle"><button class="stopside" data-stop>停止する</button><button class="goside" data-goto>目標の高さへ</button></div>
           </div>
           <div class="ops">
@@ -361,7 +361,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
         <div class="main liftmain" id="liftMain">
           <div class="biggauge"><div class="fill" data-fill></div><div class="lbl" style="top:6px">上端</div><div class="lbl" style="bottom:6px">下端</div></div>
           <dl class="stat">
-            <dt>下端からの位置</dt><dd id="lsH">1200 mm</dd>
+            <dt>下端からの位置</dt><dd id="lsH">545 mm</dd>
             <dt>下端</dt><dd><span class="mark na">—</span>離れている</dd>
             <dt>上部モジュール</dt><dd id="lsMod"><span class="mark ok">✓</span>カメラモジュール</dd>
             <dt>測定機構</dt><dd id="lsArm"><span class="mark ok">✓</span>格納位置</dd>
@@ -373,7 +373,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
         <div class="rcol">
           <div class="card readout"><div class="big"><span class="cap">カメラの高さ（床から）</span><span id="liftH">3000<small>mm</small></span></div><div class="sub" id="liftOwner"></div></div>
           <div class="goto">
-            <label>目標（床から mm）<input type="number" value="2400" inputmode="numeric"></label>
+            <label>目標（床から mm）<input type="number" value="2600" inputmode="numeric"></label>
             <div class="toggle"><button class="stopside" data-stop>停止する</button><button class="goside" data-goto>目標の高さへ</button></div>
           </div>
           <div class="ops" style="grid-template-columns:1fr">
@@ -440,7 +440,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
             <div class="foot"><span class="when">この端末だけ・すぐ</span></div>
           </div>
           <div class="pane" data-pane="height">
-            <table><tbody><tr><td>下端でのカメラの高さ（床から）</td><td style="width:200px"><input id="baseIn" value="1800" inputmode="numeric"></td><td style="width:60px">mm</td></tr></tbody></table>
+            <table><tbody><tr><td>下端でのカメラの高さ（床から）</td><td style="width:200px"><input id="baseIn" value="2455" inputmode="numeric"></td><td style="width:60px">mm</td></tr></tbody></table>
             <div class="foot"><span class="when">すぐ</span><button class="save" id="baseSave">保存</button></div>
           </div>
           <div class="pane" data-pane="conn">
@@ -479,9 +479,9 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
 
   // ---- 状態（シミュレーション） ----
   const S = {screen:'cam', prevScreen:'cam', port:false, st:'normal', topOff:false, fake:false,
-             h:1200, ceilAt:2400, target:1500, base:1800, pitchInv:false, camCtl:'stick', stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true,
+             h:545, ceilAt:1745, target:745, base:2455, pitchInv:false, camCtl:'stick', stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, guide:true,
              sp:{up:100, down:100, p:10, y:10}};
-  const GAUGE_FULL = 1800, MARGIN = 500;
+  const GAUGE_FULL = 845, MARGIN = 500;   // 上端の閾値・天井の閾値 [mm]（Spec-safety.md §1.1・Spec-ui.md §2.3）
 
   // ---- 固定論理キャンバスを画面いっぱいまで等倍で拡大 ----
   function fit(){
@@ -496,6 +496,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
   function wsDown(){ return S.st === 'ws'; }
   function ceilStale(){ return S.st === 'ceilStale' || S.st === 'io'; }
   function ceilGap(){ return Math.round((S.st === 'ceilNear' ? S.h + 380 : S.ceilAt) - S.h); }
+  function atTop(){ return !S.topOff && S.h >= GAUGE_FULL; }
   function upBlockedWhy(){
     if (wsDown()) return 'カメラモジュールと切断';
     if (linkDown()) return '昇降部と切断';
@@ -504,6 +505,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
     if (S.st === 'arm') return S.screen === 'cam' ? '測定機構の確認待ち（昇降部の画面で確かめる）' : '測定機構の確認待ち';
     if (S.screen === 'cam' && ceilStale()) return '天井の距離が測れない';
     if (S.screen === 'cam' && ceilGap() <= MARGIN) return '天井が近い';
+    if (atTop()) return '上端に達しました';
     return null;
   }
   function downBlockedWhy(){
@@ -546,8 +548,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
     else if (S.st === 'arm') parts.push(`<span class="al ab">${WARN}測定機構と通信できない</span>`);
     else if (S.st === 'recent') parts.push(`<span class="al past">直近の異常：昇降部と切断 12:34:56</span>`);
     else if (S.st === 'yawFail' && !onLift) parts.push(`<span class="al ab">${WARN}ヨーの原点が見つからない</span>`);
-    else if (S.st === 'meas') parts.push(`<span class="al ab">${WARN}腕が出ています</span>`);
-    // 上端の検知なし（開発中の一時無効。th-system の「自動ブレーキなし」と同じ扱い: 黄で点滅）
+    // 上端の検知なし（上端の閾値が未設定のとき。th-system の「自動ブレーキなし」と同じ扱い: 黄で点滅）
     if (S.topOff) parts.push(`<span class="al ab blink">${WARN}上端の検知なし</span>`);
     $('faultBox').innerHTML = parts.join('');
     app.classList.toggle('dev', S.fake);
@@ -844,7 +845,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
   function tick(now){
     const dt = Math.min(0.2, (now - last) / 1000); last = now;
     const a = S.active;
-    if (a === 'up'){ if (upBlockedWhy()){ S.active = null; S.lastStop = `止めました　${upBlockedWhy()}`; document.querySelectorAll('.hold.on').forEach(x => x.classList.remove('on')); } else S.h += S.sp.up * dt; }
+    if (a === 'up'){ if (upBlockedWhy()){ S.active = null; S.lastStop = `止めました　${upBlockedWhy()}`; document.querySelectorAll('.hold.on').forEach(x => x.classList.remove('on')); } else { S.h += S.sp.up * dt; if (!S.topOff) S.h = Math.min(GAUGE_FULL, S.h); } }
     if (a === 'down' && !downBlockedWhy()) S.h = Math.max(0, S.h - S.sp.down * dt);
     const inv = S.pitchInv ? -1 : 1;
     if (S.reset && (S.stick || ['pu','pd','yl','yr'].includes(a))) S.reset = null;   // 手の操作が勝つ
@@ -872,7 +873,7 @@ input[type=range]{width:100%;height:32px;accent-color:#5b6675}
   // ---- 案モックアップの操作帯 ----
   function setState(v){
     S.st = v; S.lastStop = null;
-    if (v === 'goto'){ S.st = 'normal'; S.target = S.h > 900 ? 300 : 1500; S.auto = 'target'; }
+    if (v === 'goto'){ S.st = 'normal'; S.target = S.h > 400 ? 100 : 745; S.auto = 'target'; }
     if (v === 'bottom'){ S.st = 'normal'; S.h = 0; S.auto = null; }
     if (v === 'arm'){ S.screen = 'lift'; markGroup('mScreen', 'lift'); }
     markGroup('mState', v);
