@@ -244,7 +244,8 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 
 | 名前 | 置き場 | 値 | 出どころ |
 | --- | --- | --- | --- |
-| **`LiftSettings::camera_base_mm`** / 設定の JSON の **`camera_base_mm`** | `lift_settings.h`・偽の昇降部 | 下端でのカメラの高さ [mm]（設定。NVS に保存。判定には使わない・表示だけ） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（`WP-LIFT-22`） |
+| **`LiftSettings::camera_base_mm`** / 設定の JSON の **`camera_base_mm`** | `lift_settings.h`・偽の昇降部 | 下端でのカメラの高さ [mm]（設定。NVS に保存。2026-12-16 から上端の閾値の計算にも使う） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（`WP-LIFT-22`） |
+| **`LiftSettings::camera_top_mm`** / 設定の JSON の **`camera_top_mm`** / **`lift_settings_top_mm()`** | `lift_settings.h`・偽の昇降部 | 上端でのカメラの高さ〈床から〉[mm]（設定。NVS に保存）と、上端の閾値（`camera_top_mm − camera_base_mm`）を返す関数 | spec [Spec-ui.md](../spec/Spec-ui.md) §2.5（`WP-LIFT-27`） |
 | **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h`・偽の昇降部 | 2455 / 0 / 5000 | spec §2（ユーザー。2026-12-07 に下端を 655 mm 上げて 1800 から。範囲は提案） |
 
 **偽物のモードを外とつなぐ（2026-11-22。fk-system のシミュレーション。[DetailedDesign.md](DetailedDesign.md) §4.8。`WP-CAM-18`・`WP-VIDEO-06`）で足すもの**
@@ -278,7 +279,7 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | --- | --- | --- | --- |
 | `LIFT_CMD_TIMEOUT_MS` | `lift_decide.h` | 600 | 旧版（先行試作・th-system の実績） |
 | `HEIGHT_STALE_MS` | `lift_decide.h` | 600 | **仮**（旧版） |
-| `LIFT_TOP_MM` | `lift_decide.h` | 845 | **仮**（2026-12-11 にハードウェアが変わり、上端をカメラの高さで床から 3300 mm にした〈下端でのカメラ 2455 mm ＋ 845〉。`WP-LIFT-26`。それまでは 2026-10-28 ユーザー決定の 1800 を、2026-12-07 に下端を 655 mm 上げたので改めた 1145。機械の上端に当たったのは表示 1891 mm〈下端を上げる前〉。`WP-MEAS-01` で見直す） |
+| `LIFT_TOP_MM` | `lift_decide.h` | 845 | **仮**。**2026-12-16 から既定だけ**（実際の閾値は設定の `camera_top_mm − camera_base_mm`。`WP-LIFT-27`）（2026-12-11 にハードウェアが変わり、上端をカメラの高さで床から 3300 mm にした〈下端でのカメラ 2455 mm ＋ 845〉。`WP-LIFT-26`。それまでは 2026-10-28 ユーザー決定の 1800 を、2026-12-07 に下端を 655 mm 上げたので改めた 1145。機械の上端に当たったのは表示 1891 mm〈下端を上げる前〉。`WP-MEAS-01` で見直す） |
 | **`LIFT_TOP_DETECT_ENABLED`** | `lift_decide.h` | `true` | 2026-10-28 に `W-1` を閉じて `true`（`5688686`）。**判定にはもう効かず**、`state.top_detect`（`LIFT_TOP_MM` が -1 でないときだけ真）の元になるだけ |
 | **`LIFT_MAX_RUN_PCT`** | `lift_decide.h` | 150 | **仮**（spec #4b。全行程に対する割合 [%]。2026-10-29 に固定の `LIFT_MAX_RUN_MS` 10000 から替えた） |
 | **`LIFT_STROKE_FALLBACK_MM`** | `lift_decide.h` | 945 | **仮**（2026-12-11 に `LIFT_TOP_MM` ＋ 100 mm とした〈ユーザー決定。`WP-LIFT-26`〉。それまでは 2026-12-07 に下端を 655 mm 上げて 1900 から 1245。`LIFT_TOP_MM` が未設定〈-1〉のときに #8 が使う全行程。2026-10-28 に機械の上端に当たった表示 1891 mm） |
@@ -289,7 +290,8 @@ UART の行は `M` / `C` / `B` / **`R`**（2026-11-10。[-power.md](DetailedDesi
 | **`LiftSettings::motor_max_pct`** / JSON の **`motor_max_pct`** | `lift_settings.h` | モータへの出力の上限 [%]（設定。NVS に保存） | 同上 |
 | **`LiftController::set_motor_max_pct`** | `lift_controller.h` | 上限を `SpeedLoop` へ渡すために持たせる | [DetailedDesign.md](DetailedDesign.md) §4.1.2 |
 | **`CEILING_MARGIN_MM_DEFAULT`**（2026-11-06 に `CEILING_MARGIN_MM` から改名）/ **`CEILING_MARGIN_MM_MIN`** / **`CEILING_MARGIN_MM_MAX`** | `ceiling_check.h` | 500 / 150 / 3000 | 既定は**仮**（`H-V8`。v1 の `ceiling_margin_mm` を昇降部へ移した。spec `H-M4`）。2026-11-06 から設定 `ceiling_margin_mm` の既定値と範囲（spec Spec-ui §2.3）。判定は設定の値を使う |
-| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h` | 2455 / 0 / 5000 | spec Spec-ui §2（ユーザー。2026-12-07 に 1800 から。範囲は提案）。2026-12-05 から設定 `camera_base_mm` の既定値と範囲（`WP-LIFT-22`）。判定には使わない（表示だけ） |
+| **`CAMERA_BASE_MM_DEFAULT`** / **`CAMERA_BASE_MM_MIN`** / **`CAMERA_BASE_MM_MAX`** | `lift_settings.h` | 2455 / 0 / 5000 | spec Spec-ui §2（ユーザー。2026-12-07 に 1800 から。範囲は提案）。2026-12-05 から設定 `camera_base_mm` の既定値と範囲（`WP-LIFT-22`）。2026-12-16 から上端の閾値の計算にも使う（`camera_top_mm`） |
+| **`CAMERA_TOP_MM_DEFAULT`** / **`CAMERA_TOP_MM_MIN`** / **`CAMERA_TOP_MM_MAX`** / **`LIFT_TOP_MM_MIN`** | `lift_settings.h` | 3300 / 0 / 6000 / 100 | spec Spec-ui §2.5（既定はユーザー。範囲と、下端との差の最小 100 は提案）。`CAMERA_TOP_MM_DEFAULT` は `CAMERA_BASE_MM_DEFAULT + LIFT_TOP_MM` と一致させる（`static_assert`） |
 | **`CEILING_STALE_MS`** | `ceiling_check.h` | 600 | **仮**（`H-V8`。v1 の `ceiling_stale_ms` を昇降部へ移した） |
 | 昇降の設定の既定値 | `lift_settings.h` | `lift_up` / `lift_down` とも `{min:10, max:200, init:100}`（**mm/s**） | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。それまでは仮の `{10, 60, 30}`）。カメラモジュールの `settings.py` の既定・偽物の昇降部も同じ値 |
 | **`LIFT_SPEED_ABS_MAX_MM_S`** | `lift_decide.h` | 255 | spec [Spec-ui.md](../spec/Spec-ui.md) §2（2026-11-19 ユーザー決定。設定の検証の上限・命令の丸め）。**画面（`firmware/lift/web`・`camera/web` の `abs_high`）・カメラモジュール（`_LIFT_SPEED_ABS_MAX_MM_S`）・偽物の昇降部・`lift_probe` も同じ値にする**。2026-11-19 の実測（出力の上限 50 %・目標 250）: 上昇はデューティ 50 % に張りついて 220〜280 mm/s（平均約 255）、下降は 37〜44 % で 240〜330 mm/s。それまでは 100（仮）→ 限界を測るため 250（仮。`WP-LIFT-19`） |

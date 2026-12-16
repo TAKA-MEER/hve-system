@@ -137,6 +137,8 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
 
 **段階 25（2026-12-12。映像の中継。spec [Spec-ui.md](../spec/Spec-ui.md) §1.5「複数の端末で見るとき」・[DetailedDesign.md](DetailedDesign.md) §4.9）**: `WP-TOOL-01` だけ。**互換**: UnitV2・昇降部・画面のコードは変えない（PC の道具を足すだけ）。
 
+**段階 26（2026-12-16。昇降機の上端を設定画面で変える。spec [Spec-ui.md](../spec/Spec-ui.md) §2.5）**: `WP-LIFT-27` だけ（ファーム・2 つの画面・中継・偽の昇降部をまとめる）。**互換**: 設定 API に `camera_top_mm` を足すだけ。新旧どちらの組み合わせでも動く（片方だけ書き込んでよい）。`state`・上部モジュールとの取り決めは変えない。
+
 **`WP-MEAS-06` と `WP-LIFT-03` は並べて進められる**（昇降部は UnitV2 の調査に依らない）。
 **`WP-CAM-04` は `WP-MEAS-06` の 1（サービスを止めて口を開ける）・2（STA）・5（依存）が通ってから始める。**通らなければ旧版の Python を載せる前提が崩れるので、設計を見直す。
 **2026-10-06: 1・2・5 は通った**（`aiohttp` 3.6.2 などは OS に入っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。
@@ -1037,6 +1039,22 @@ node firmware/lift/web/tests/web.test.js   # 昇降部の画面の純関数
   10. `warn_reply_decode` が `src` の違う返事を受ける
   11. 画面が `audible: no` で何も出さない
 - `main.cpp` の配線（10 Hz で送る・止まったら `on:false` を 3 回・返事を全部読む・WiFi が無いと送らない）は native では縛れないので、実装管理担当が差分を目で見て、実機で確かめる
+
+### `WP-LIFT-27` 上端でのカメラの高さを設定に
+
+- 読む節: spec [Spec-ui.md](../spec/Spec-ui.md) §2.5、[-protocol.md](DetailedDesign-protocol.md) §3 の `camera_top_mm`、[-ui-th.md](DetailedDesign-ui-th.md) §4、[-names.md](DetailedDesign-names.md) の `camera_top_mm`・`CAMERA_TOP_MM_*`。前例は `WP-LIFT-22`（`camera_base_mm`）
+- 作るもの: 昇降部のファーム（`lift_settings`・`LiftController::apply_settings`・`main.cpp` の入れ物と誤りの文）・昇降部の画面・カメラモジュールの中継と検証（`settings.py`・`app.py`）・カメラモジュールの画面・偽の昇降部 2 つと `cam_support.py`・それぞれの試験・`lift_core_version` を上げる・**`docs/使い方.md`**（上端の決め方と設定の欄）
+- 受け入れ: `pio test -d firmware/lift -e native`・`pio run -d firmware/lift -e esp32dev`・`.venv/bin/python -m pytest tools/tests`・`.venv38/bin/python -m pytest camera/tests`・`node --test firmware/lift/web/tests/web.test.js`・`node --test camera/web/tests/web.test.js` が通る。次の変異がそれぞれ赤:
+  1. `apply_settings` が上端の閾値を差し替えない（**`LiftController` を通して、上昇が新しい閾値で止まることで縛る**。下げる・上げるの両方）
+  2. 閾値の計算で `camera_base_mm` を引かない・既定の 845 のまま
+  3. 差が 100 mm 未満（99）を通す・ちょうど 100 を拒む
+  4. NVS に `camera_top_mm` が無いとき 3300 と読む（保存済みの下端が 1800 なら 2645 のはず）
+  5. `PUT` に `camera_top_mm` が無いとき既定へ戻す
+  6. `goto` の範囲・連続駆動の上限が新しい閾値に従わない
+  7. 画面（それぞれ）の目標の範囲・満量が 845 のまま
+  8. 画面（それぞれ）が速度・天井の保存に高さを載せる
+  9. カメラモジュールが `camera_top_mm` を中継しない
+- `main.cpp` の入れ物の大きさは native では縛れないので、実装管理担当が差分を目で見て、実機で `GET`・`PUT`・`400` の返事が JSON として読めることを確かめる
 
 ### `WP-TOOL-01` 映像の中継
 

@@ -99,7 +99,15 @@
 - 判定（`ceiling_check`）は固定の `CEILING_MARGIN_MM` ではなく、**設定の値**を使う（`MEASURED` で `mm ≦ ceiling_margin_mm` → `CEILING_NEAR`）。上部モジュールからの命令・単体の操作の両方。**`PUT` が通った次の周期から**新しい値で判定する（動いている最中に大きくしたら、その場で止まりうる）。
 - `state.provisional` から `CEILING_MARGIN_MM` を外す（設定で変えられる値になったため。既定の値を実測で決めることは spec `H-V8` に残る）。
 
-**`camera_base_mm`**（整数 mm。下端でのカメラの高さ。既定 `CAMERA_BASE_MM_DEFAULT` = 2455（2026-12-07 に 1800 から）・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000。2026-12-05。spec [Spec-ui.md](../spec/Spec-ui.md) §2）も `ceiling_margin_mm` と同じく**欠けていてもよい**: **NVS に無い** → **1800 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。**`PUT` の本文に無い** → **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`1800.5`・`"1800"` も誤り）で、**ほかの項目も保存しない**。判定には使わない（表示だけ）。
+**`camera_base_mm`**（整数 mm。下端でのカメラの高さ。既定 `CAMERA_BASE_MM_DEFAULT` = 2455（2026-12-07 に 1800 から）・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000。2026-12-05。spec [Spec-ui.md](../spec/Spec-ui.md) §2）も `ceiling_margin_mm` と同じく**欠けていてもよい**: **NVS に無い** → **1800 として読み、ほかの項目はそのまま使う**（`using_defaults` にしない）。**`PUT` の本文に無い** → **いまの値を保つ**。整数でない・範囲の外は `400`（`true`・`1800.5`・`"1800"` も誤り）で、**ほかの項目も保存しない**。2026-12-16 から上端の閾値の計算にも使う（`camera_top_mm`）。
+
+**`camera_top_mm`**（整数 mm。上端でのカメラの高さ〈床から〉。既定 `CAMERA_TOP_MM_DEFAULT` = 3300・`CAMERA_TOP_MM_MIN` 0〜`CAMERA_TOP_MM_MAX` 6000。2026-12-16。spec [Spec-ui.md](../spec/Spec-ui.md) §2.5。`WP-LIFT-27`）も**欠けていてもよい**:
+- **上端の閾値 ＝ `camera_top_mm − camera_base_mm`**（`lift_settings_top_mm()`）。`LiftController::apply_settings` が判定（#6・#8・`goto` の範囲・`top_detect`）に使う閾値を差し替える。**`PUT` が通った次の周期から効く。これで `camera_base_mm` も判定に効く**（それまでは表示だけ）。
+- **差が `LIFT_TOP_MM_MIN`（100）未満は検証の誤り**（`400`。`PUT` に片方しか無ければ、もう片方の今の値と合わせて見る）。整数でない・範囲の外も `400`。ほかの項目も保存しない。
+- **NVS に無い**（`WP-LIFT-27` より前の版で保存した設定）→ **保存済みの `camera_base_mm` ＋ `LIFT_TOP_MM`（845）**として読む（更新の前後で止まる高さを変えない。`using_defaults` にしない。`camera_base_mm` の最大 5000 ＋ 845 は範囲に入る）。
+- **`PUT` の本文に無い** → **いまの値を保つ**。
+- **画面は、「高さ」区分の保存のときだけ `camera_base_mm`・`camera_top_mm` を載せる**。速度・天井の保存では両方とも載せない（開いたままの別の画面が古い高さへ戻さないように）。
+- 設定の JSON は最長で 192 バイトを超えうる。`main.cpp` の入れ物（`store_settings`・`send_settings`・`apply_settings_put`・`send_settings_error`）を広げる。**誤りの文はいまの 256 バイトでは途中で切れて JSON として読めない**ので、そこも直す。
 
 ## 4. カメラモジュールの HTTP・WS（旧版からの変更だけ）
 
