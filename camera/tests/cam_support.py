@@ -171,6 +171,7 @@ class FakeEsp32:
             "ceiling_standalone": True,
             "ceiling_margin_mm": 500,
             "camera_base_mm": 1800,
+            "camera_top_mm": 2645,  # 下端 1800 + 845
         }
         #: `False` にすると `WP-CAM-11` より前の昇降部のふり（`ceiling_standalone` を持たない・
         #: 送られても保存しない。試験は `lift_settings` からも消す）
@@ -303,12 +304,28 @@ class FakeEsp32:
                     or not 150 <= margin <= 3000):
                 return web.json_response({"errors": ["ceiling_margin_mm: 範囲外"]}, status=400)
             self.lift_settings["ceiling_margin_mm"] = margin
+        # 高さは、送られてきた値（無ければ今の値）と合わせて検証する（実物の昇降部と同じ）
+        eff_base = data.get("camera_base_mm", self.lift_settings.get("camera_base_mm"))
+        eff_top = data.get("camera_top_mm", self.lift_settings.get("camera_top_mm"))
         if "camera_base_mm" in data:
             base_mm = data["camera_base_mm"]
             if (not isinstance(base_mm, int) or isinstance(base_mm, bool)
                     or not 0 <= base_mm <= 5000):
                 return web.json_response({"errors": ["camera_base_mm: 範囲外"]}, status=400)
-            self.lift_settings["camera_base_mm"] = base_mm
+        if "camera_top_mm" in data:
+            top_mm = data["camera_top_mm"]
+            if (not isinstance(top_mm, int) or isinstance(top_mm, bool)
+                    or not 0 <= top_mm <= 6000):
+                return web.json_response({"errors": ["camera_top_mm: 範囲外"]}, status=400)
+        if (isinstance(eff_base, int) and not isinstance(eff_base, bool)
+                and isinstance(eff_top, int) and not isinstance(eff_top, bool)
+                and eff_top - eff_base < 100):
+            return web.json_response(
+                {"errors": ["camera_top_mm: 下端から 100 mm 以上にしてください"]}, status=400)
+        if "camera_base_mm" in data:
+            self.lift_settings["camera_base_mm"] = data["camera_base_mm"]
+        if "camera_top_mm" in data:
+            self.lift_settings["camera_top_mm"] = data["camera_top_mm"]
         return web.json_response({"settings": self.lift_settings, "using_defaults": False})
 
     async def _send_states(self) -> None:

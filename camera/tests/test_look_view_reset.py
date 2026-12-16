@@ -239,6 +239,7 @@ async def test_get_settings_carries_the_lift_camera_base_mm(rig: Rig) -> None:
     assert rig.client is not None and rig.esp32 is not None
     for value in (0, 1800, 5000):
         rig.esp32.lift_settings["camera_base_mm"] = value
+        rig.esp32.lift_settings["camera_top_mm"] = value + 845  # 差 100 以上に保つ（中継の検証）
         body = await (await rig.client.get("/api/settings")).json()
         assert body["settings"]["camera_base_mm"] == value
 
@@ -281,3 +282,83 @@ async def test_put_settings_rejects_a_bad_camera_base_mm(rig: Rig, value: Any) -
     assert response.status == 400
     assert any("camera_base_mm" in e for e in (await response.json())["errors"])
     assert not rig.esp32.put_bodies, "昇降部へ送らない"
+
+
+# --- camera_top_mm の中継（下端と同じ扱い。差は両方あるときだけカメラモジュールで見る） -------------
+
+
+async def test_get_settings_carries_the_lift_camera_top_mm(rig: Rig) -> None:
+    assert rig.client is not None and rig.esp32 is not None
+    for value in (845, 2645, 5800):
+        rig.esp32.lift_settings["camera_top_mm"] = value
+        rig.esp32.lift_settings["camera_base_mm"] = value - 845  # 差 100 以上に保つ（中継の検証）
+        body = await (await rig.client.get("/api/settings")).json()
+        assert body["settings"]["camera_top_mm"] == value
+
+
+async def test_get_settings_works_with_a_lift_that_lacks_camera_top_mm(rig: Rig) -> None:
+    assert rig.client is not None and rig.esp32 is not None
+    del rig.esp32.lift_settings["camera_top_mm"]
+    response = await rig.client.get("/api/settings")
+    assert response.status == 200
+    body = await response.json()
+    assert "camera_top_mm" not in body["settings"]
+
+
+async def test_put_settings_relays_camera_top_mm_to_the_lift_only(rig: Rig) -> None:
+    assert rig.client is not None and rig.esp32 is not None
+    good = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50, "camera_top_mm": 3500}
+    response = await rig.client.put("/api/settings", json=good)
+    assert response.status == 200
+    assert rig.esp32.put_bodies[-1]["camera_top_mm"] == 3500, "昇降部へ送る"
+    assert rig.esp32.lift_settings["camera_top_mm"] == 3500
+    assert (await response.json())["settings"]["camera_top_mm"] == 3500
+    assert "camera_top_mm" not in Path(f"{SETTINGS_DIR}/settings-test.json").read_text(encoding="utf-8"), "自分では保存しない"
+
+
+async def test_put_settings_without_camera_top_mm_does_not_send_it(rig: Rig) -> None:
+    assert rig.client is not None and rig.esp32 is not None
+    rig.esp32.lift_settings["camera_top_mm"] = 3000
+    good = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50}
+    response = await rig.client.put("/api/settings", json=good)
+    assert response.status == 200
+    assert "camera_top_mm" not in rig.esp32.put_bodies[-1]
+    assert rig.esp32.lift_settings["camera_top_mm"] == 3000
+
+
+@pytest.mark.parametrize("value", [-1, 6001, 3300.5, "3300", True, None])
+async def test_put_settings_rejects_a_bad_camera_top_mm(rig: Rig, value: Any) -> None:
+    assert rig.client is not None and rig.esp32 is not None
+    body = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50, "camera_top_mm": value}
+    response = await rig.client.put("/api/settings", json=body)
+    assert response.status == 400
+    assert any("camera_top_mm" in e for e in (await response.json())["errors"])
+    assert not rig.esp32.put_bodies, "昇降部へ送らない"
+
+
+async def test_put_settings_rejects_a_top_below_the_lift_when_both_present(rig: Rig) -> None:
+    """本文に両方の高さがあり差が 99 なら、昇降部へ送る前に拒否する（差 100 は可）。"""
+    assert rig.client is not None and rig.esp32 is not None
+    bad = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50,
+           "camera_base_mm": 2000, "camera_top_mm": 2099}
+    response = await rig.client.put("/api/settings", json=bad)
+    assert response.status == 400
+    assert any("camera_top_mm" in e for e in (await response.json())["errors"])
+    assert not rig.esp32.put_bodies, "昇降部へ送らない"
+    good = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50,
+            "camera_base_mm": 2000, "camera_top_mm": 2100}
+    response = await rig.client.put("/api/settings", json=good)
+    assert response.status == 200, await response.text()
+    assert rig.esp32.lift_settings["camera_top_mm"] == 2100
+
+
+async def test_put_settings_one_sided_top_diff_is_left_to_the_lift(rig: Rig) -> None:
+    """上端だけ送り差が 99 なら、カメラモジュールは通し、昇降部の返事（400）をそのまま返す。"""
+    assert rig.client is not None and rig.esp32 is not None
+    rig.esp32.lift_settings["camera_base_mm"] = 1800
+    body = {**copy.deepcopy(SETTINGS), "motor_max_pct": 50, "camera_top_mm": 1899}
+    response = await rig.client.put("/api/settings", json=body)
+    assert response.status == 400
+    assert any("camera_top_mm" in e for e in (await response.json())["errors"])
+    assert rig.esp32.put_bodies, "昇降部へは送っている（判断は昇降部）"
+    assert rig.esp32.lift_settings["camera_top_mm"] == 2645, "昇降部は保存していない"

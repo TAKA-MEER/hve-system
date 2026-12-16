@@ -112,8 +112,13 @@
           </div>
 
           <div class="pane" data-pane="height">
-            <table><tbody><tr><td>下端でのカメラの高さ（床から）</td><td class="w200"><input type="number" inputmode="numeric" id="stBase" min="0" max="5000" step="1"></td><td class="w60">mm</td></tr></tbody></table>
+            <table><tbody>
+              <tr><td>下端でのカメラの高さ（床から）</td><td class="w200"><input type="number" inputmode="numeric" id="stBase" min="0" max="5000" step="1"></td><td class="w60">mm</td></tr>
+              <tr><td>上端でのカメラの高さ（床から）</td><td class="w200"><input type="number" inputmode="numeric" id="stTop" min="0" max="6000" step="1"></td><td class="w60">mm</td></tr>
+            </tbody></table>
+            <p class="note" id="stTopNote"></p>
             <p class="note" id="stBaseNote"></p>
+            <p class="note" id="stHeightNote"></p>
             <div class="foot"><span class="when">すぐ</span><button class="save" id="saveBase">保存</button></div>
           </div>
 

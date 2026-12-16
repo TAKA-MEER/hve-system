@@ -594,8 +594,9 @@ test('床からの高さは camera_base_mm + height_mm、読めなければ null
   assert.equal(app.floorHeightMm(1800, null, true), null);
   assert.equal(app.floorToTargetMm(2400, 1800), 600);
   assert.equal(app.floorToTargetMm(1800, 1800), 0);
-  assert.deepEqual(app.gotoRangeMm(1800, 1200), {min: 1800, max: 3000});
-  assert.deepEqual(app.gotoRangeMm(1800, null), {min: 1800, max: null}); // 上端が分からなければ上限を見ない
+  assert.deepEqual(app.gotoRangeMm(1800, 3000), {min: 1800, max: 3000}); // 第2引数は床からの camera_top_mm
+  assert.deepEqual(app.gotoRangeMm(1800, null), {min: 1800, max: 2645}); // 上端が分からなければ下端 + 845（昇降部の画面と同じ）
+  assert.deepEqual(app.gotoRangeMm(2455, undefined), {min: 2455, max: 3300});
   assert.equal(app.heightDisplayText(1800, {height_mm: 500, height_ok: true}), '2300<small>mm</small>');
   assert.equal(app.heightDisplayText(1800, {height_mm: 500, height_ok: false}), '読めない');
 });
@@ -698,19 +699,21 @@ test('目標の高さへが押せるかの判定は入力欄の今の値で毎�
     lift: Object.assign({link: 'ok', height_ok: true, height_mm: 1200, bottom: false, owner: null, top_detect: true}, extra || {}),
     ceiling: {ok: true},
   });
-  // 床から 3000＝下端から 1200。いまと同じは押せない
-  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '3000', 3000, false), {can: false, why: 'すでに目標の高さです'});
+  // 床から 2600＝下端から 800（上端が分からないときの上限 2645 の内側）。いまと同じは押せない
+  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '2600', 2600, false), {can: false, why: 'すでに目標の高さです'});
   // 下端にいても押せる（2026-12-04 の案モックアップの不具合）
   const bottom = at({height_mm: 0, bottom: true});
   const ready = app.gotoReady(bottom, false, 1800, null, '2400', 1800, false);
   assert.equal(ready.can, true, '下端でも押せる');
   // 範囲の外
-  assert.deepEqual(app.gotoReady(at(), false, 1800, 1200, '1000', 3000, false).why, '目標は 1800〜3000 mm です');
-  assert.equal(app.gotoReady(at(), false, 1800, 1200, '3100', 3000, false).can, false);
-  assert.equal(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).can, true); // 上端が分からなければ上限を見ない
+  assert.deepEqual(app.gotoReady(at(), false, 1800, 3000, '1000', 3000, false).why, '目標は 1800〜3000 mm です');
+  assert.equal(app.gotoReady(at(), false, 1800, 3000, '3100', 3000, false).can, false);
+  assert.equal(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).can, false); // 上端が分からなければ上限は下端 + 845
+  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).why, '目標は 1800〜2645 mm です');
   // 変更後の値で再計算する（入力欄主体）
   assert.equal(app.gotoReady(at(), false, 1800, null, '100', 3000, false).can, false);
-  assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, false).can, true);
+  assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, false).can, false); // 上限 2645 の外
+  assert.equal(app.gotoReady(at(), false, 1800, null, '2600', 3000, false).can, true); // 上限の内側なら押せる
   // 移動中・切断・持ち主・高さが読めない
   assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, true).why, '移動中です');
   assert.equal(app.gotoReady(at(), true, 1800, null, '3500', 3000, false).why, 'カメラモジュールと切断');
@@ -723,7 +726,7 @@ test('目標の高さへが押せるかの判定は入力欄の今の値で毎�
   // 天井が近い（上昇側）は押せない。下降側は押せる
   const near = at();
   near.ceiling.ok = false;
-  assert.equal(app.gotoReady(near, false, 1800, null, '3500', 3000, false).why, '天井が近いため上昇できません');
+  assert.equal(app.gotoReady(near, false, 1800, 4000, '3500', 3000, false).why, '天井が近いため上昇できません');
   assert.equal(app.gotoReady(near, false, 1800, null, '2500', 3000, false).can, true);
 });
 
@@ -765,6 +768,75 @@ test('PUT の本文は camera_base_mm を、昇降部が対応しているとき
   assert.strictEqual(settings.buildSettingsPayload(draft({camera_base_mm: 2000})).camera_base_mm, 2000);
   assert.strictEqual(settings.buildSettingsPayload(draft({camera_base_mm: '2100'})).camera_base_mm, 2100);
   assert.equal('camera_base_mm' in settings.buildSettingsPayload(draft({})), false);
+});
+
+/* --- 追加: camera_top_mm（WP-LIFT-27） --- */
+test('上端でのカメラの高さの検証（validateTopDraft。0〜6000 の整数・欠けてもよい）', () => {
+  assert.equal(settings.validateTopDraft(undefined).ok, true);
+  assert.equal(settings.validateTopDraft(0).ok, true);
+  assert.equal(settings.validateTopDraft(3300).ok, true);
+  assert.equal(settings.validateTopDraft(6000).ok, true);
+  assert.equal(settings.validateTopDraft(-1).ok, false);
+  assert.equal(settings.validateTopDraft(6001).ok, false);
+  assert.equal(settings.validateTopDraft(1.5).ok, false);
+  assert.equal(settings.validateTopDraft('').ok, false);
+  assert.equal(settings.validateTopDraft('abc').ok, false);
+  assert.equal(settings.validateTopDraft(3300).errors.length, 0);
+  assert.equal(settings.validateTopDraft(6001).errors[0].key, 'camera_top_mm');
+});
+
+test('高さの差は両方の値があるときだけ 100 以上を見る（validateHeightsDraft）', () => {
+  // 差 99 は保存不可・差 100 は可
+  const bad = settings.validateHeightsDraft({camera_base_mm: 2000, camera_top_mm: 2099});
+  assert.equal(bad.ok, false);
+  assert.equal(bad.errors[0].key, 'camera_top_mm');
+  assert.equal(settings.validateHeightsDraft({camera_base_mm: 2000, camera_top_mm: 2100}).ok, true);
+  // 片方だけなら差は見ない（昇降部の返事に従う）
+  assert.equal(settings.validateHeightsDraft({camera_top_mm: 1900}).ok, true);
+  assert.equal(settings.validateHeightsDraft({camera_base_mm: 5000}).ok, true);
+  assert.equal(settings.validateHeightsDraft({}).ok, true);
+  assert.equal(settings.validateHeightsDraft(null).ok, true);
+  // どちらかが壊れているときは差の誤りを足さない（個々の検証の誤りだけ）
+  const broken = settings.validateHeightsDraft({camera_base_mm: 'x', camera_top_mm: 2099});
+  assert.equal(broken.ok, false);
+  assert.equal(broken.errors.length, 1);
+  assert.equal(broken.errors[0].key, 'camera_base_mm');
+});
+
+test('上端の添え書きは差と警告を出す（topDiffText）', () => {
+  assert.equal(settings.topDiffText(2455, 3300), '上端は下端から 845 mm。機械の上端より手前の値にする');
+  assert.equal(settings.topDiffText(2455, undefined), '昇降部が対応していません');
+});
+
+test('PUT の本文は camera_top_mm を、昇降部が対応しているときだけ載せる', () => {
+  const draft = (extra) => Object.assign(JSON.parse(JSON.stringify(GOOD)), extra);
+  assert.strictEqual(settings.buildSettingsPayload(draft({camera_top_mm: 3500})).camera_top_mm, 3500);
+  assert.equal('camera_top_mm' in settings.buildSettingsPayload(draft({})), false);
+});
+
+test('高さを落とす選択肢では速度・天井の保存が高さを載せない（heights: false）', () => {
+  const draft = (extra) => Object.assign(
+    JSON.parse(JSON.stringify(GOOD)), {camera_base_mm: 2455, camera_top_mm: 3300}, extra);
+  const payload = settings.buildSettingsPayload(draft({}), {heights: false});
+  assert.equal('camera_base_mm' in payload, false);
+  assert.equal('camera_top_mm' in payload, false);
+  assert.equal(payload.motor_max_pct, GOOD.motor_max_pct);
+  // 高さの保存（既定）は両方を載せる
+  const heights = settings.buildSettingsPayload(draft({}));
+  assert.strictEqual(heights.camera_base_mm, 2455);
+  assert.strictEqual(heights.camera_top_mm, 3300);
+});
+
+test('topMm は設定から床からの上端を取る（無ければ null）・満量は差（gaugeFullMm）', () => {
+  assert.equal(app.topMm({camera_top_mm: 3300}), 3300);
+  assert.equal(app.topMm({camera_top_mm: 0}), 0);
+  assert.equal(app.topMm({}), null);
+  assert.equal(app.topMm(null), null);
+  assert.equal(app.topMm({camera_top_mm: 'x'}), null);
+  assert.equal(app.gaugeFullMm(2455, 3300), 845);
+  assert.equal(app.gaugeFullMm(1800, 3000), 1200);
+  assert.equal(app.gaugeFullMm(1800, null), 845); // 上端が取れなければ従来の固定
+  assert.equal(app.gaugeFullMm(1800, undefined), 845);
 });
 
 /* --- 追加: camera_base_mm = 0（範囲の内側の正しい値）を既定に化けない --- */

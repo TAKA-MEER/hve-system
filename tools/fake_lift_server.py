@@ -25,9 +25,12 @@
   （上部モジュールからの命令・単体の操作の両方）、`PUT` が通った次の周期から効く。
   欠けた `PUT` は今の値を保つ（500 に戻さない）。整数でない・範囲の外は `400` で何も保存しない。
   `state.provisional` に `CEILING_MARGIN_MM` は出さない（protocol §3）
-- **下端でのカメラの高さは設定 `camera_base_mm`（既定 2455・0〜5000 の整数）**。判定には使わない（表示だけ）。
-  `ceiling_margin_mm` と同じく欠けてよい: 欠けた `PUT` は今の値を保つ（2455 に戻さない）。
-  整数でない・範囲の外は `400` で何も保存しない（protocol §3。WP-LIFT-22）
+- **下端でのカメラの高さは設定 `camera_base_mm`（既定 2455・0〜5000 の整数）**。上端の閾値の計算にも使う。
+  欠けてよい: 欠けた `PUT` は今の値を保つ（2455 に戻さない）。
+  整数でない・範囲の外は `400` で何も保存しない（protocol §3）
+- **上端でのカメラの高さは設定 `camera_top_mm`（既定 3300・0〜6000 の整数・下端より 100 mm 以上高い）**。上端の閾値＝`camera_top_mm − camera_base_mm`で、goto の範囲と連続駆動の上限に使う（WP-LIFT-27）。
+  欠けてよい: 欠けた `PUT` は今の値を保つ（3300 に戻さない）。
+  整数でない・範囲の外・下端との差が 100 mm 未満のときは `400` で何も保存しない（protocol §3）
 - 持ち主でない接続の古い `press` の `hold`・`goto` は無視する。止まったあとは
   より新しい `press` でなければ持ち主になれない
 - 持ち主の接続が閉じたらその場で止める（`OWNER_GONE`）
@@ -75,9 +78,13 @@ CEILING_MARGIN_MM_MAX = 3000
 CAMERA_BASE_MM_DEFAULT = 2455  # 設定 camera_base_mm の既定（spec Spec-ui §2。WP-LIFT-22）
 CAMERA_BASE_MM_MIN = 0
 CAMERA_BASE_MM_MAX = 5000
+CAMERA_TOP_MM_DEFAULT = 3300  # 設定 camera_top_mm の既定（spec Spec-ui §2.5。WP-LIFT-27）
+CAMERA_TOP_MM_MIN = 0
+CAMERA_TOP_MM_MAX = 6000
+LIFT_TOP_MM_MIN = 100  # 上端は下端よりこの差以上高いこと [mm]
 CEILING_STALE_MS = 600  # 仮
 LIFT_MAX_RUN_PCT = 150  # 仮（連続駆動の上限 = 全行程の何 % か。spec #4b）
-LIFT_TOP_MM = 845  # 2026-12-11 に 1145 から。 偽物は上端の判定を持たないので、連続駆動の上限の全行程はこれで数える
+LIFT_TOP_MM = 845  # 2026-12-11 に 1145 から。既定の上端の閾値（3300 − 2455）。実際の閾値は設定 camera_top_mm − camera_base_mm（WP-LIFT-27）
 LIFT_DUTY_ABS_MAX_PCT = 100
 LIFT_SPEED_ABS_MAX_MM_S = 255  # 設定の検証の上限・命令の丸め（spec Spec-ui §2）
 LIFT_STALL_MS = 500  # 仮（spec #4d。動き出しの遅れより長く）
@@ -101,8 +108,10 @@ DEFAULT_SETTINGS = {
     "ceiling_standalone": True,
     # 天井の閾値 [mm]（spec Spec-ui §2.3。既定 500・150〜3000 の整数）
     "ceiling_margin_mm": CEILING_MARGIN_MM_DEFAULT,
-    # 下端でのカメラの高さ [mm]（spec Spec-ui §2。判定には使わない・表示だけ。既定 2455・0〜5000 の整数）
+    # 下端でのカメラの高さ [mm]（spec Spec-ui §2。既定 2455・0〜5000 の整数）
     "camera_base_mm": CAMERA_BASE_MM_DEFAULT,
+    # 上端でのカメラの高さ〈床から〉[mm]（spec Spec-ui §2.5。既定 3300・0〜6000 の整数）
+    "camera_top_mm": CAMERA_TOP_MM_DEFAULT,
 }
 
 CEILING_KNOWN = ("MEASURED", "TOO_NEAR", "NO_ECHO", "READ_ERROR")
@@ -136,7 +145,8 @@ def validate_axis(values: dict) -> bool:
             and 0 <= init <= LIFT_SPEED_ABS_MAX_MM_S and lo <= init <= hi)
 
 
-def validate_settings(body: dict) -> list[str]:
+def validate_settings(body: dict, current: dict | None = None) -> list[str]:
+    """設定の検証。`current` はいま保存してある設定（欠けた高さの差の判定に使う）。"""
     errors = []
     for key in ("lift_up", "lift_down"):
         if not isinstance(body.get(key), dict) or not validate_axis(body[key]):
@@ -160,7 +170,22 @@ def validate_settings(body: dict) -> list[str]:
         if (not isinstance(base, int) or isinstance(base, bool)
                 or not CAMERA_BASE_MM_MIN <= base <= CAMERA_BASE_MM_MAX):
             errors.append(f"camera_base_mm: {CAMERA_BASE_MM_MIN}〜{CAMERA_BASE_MM_MAX}（mm）の整数にしてください")
-    if set(body.keys()) - {"ceiling_standalone", "ceiling_margin_mm", "camera_base_mm"} != {"lift_up", "lift_down", "motor_max_pct"}:
+    # camera_top_mm も欠けていてよい。あれば 0〜6000 の整数（true・小数・文字列は誤り）
+    if "camera_top_mm" in body:
+        top = body["camera_top_mm"]
+        if (not isinstance(top, int) or isinstance(top, bool)
+                or not CAMERA_TOP_MM_MIN <= top <= CAMERA_TOP_MM_MAX):
+            errors.append(f"camera_top_mm: {CAMERA_TOP_MM_MIN}〜{CAMERA_TOP_MM_MAX}（mm）の整数にしてください")
+    # 差の判定（片方だけのときはもう片方の今の値と合わせる）
+    eff_base = body.get("camera_base_mm", (current or {}).get("camera_base_mm", CAMERA_BASE_MM_DEFAULT))
+    eff_top = body.get("camera_top_mm", (current or {}).get("camera_top_mm", CAMERA_TOP_MM_DEFAULT))
+    if (isinstance(eff_base, int) and not isinstance(eff_base, bool)
+            and CAMERA_BASE_MM_MIN <= eff_base <= CAMERA_BASE_MM_MAX
+            and isinstance(eff_top, int) and not isinstance(eff_top, bool)
+            and CAMERA_TOP_MM_MIN <= eff_top <= CAMERA_TOP_MM_MAX
+            and eff_top - eff_base < LIFT_TOP_MM_MIN):
+        errors.append(f"camera_top_mm: 下端でのカメラの高さより {LIFT_TOP_MM_MIN} mm 以上高くしてください")
+    if set(body.keys()) - {"ceiling_standalone", "ceiling_margin_mm", "camera_base_mm", "camera_top_mm"} != {"lift_up", "lift_down", "motor_max_pct"}:
         errors.append("lift_up と lift_down と motor_max_pct をまるごと送ってください")
     return errors
 
@@ -541,7 +566,7 @@ class FakeLift:
         block = None
         if not self.height_ok:
             block = "HEIGHT_UNKNOWN"
-        elif goto["target_mm"] < 0 or goto["target_mm"] > LIFT_TOP_MM:
+        elif goto["target_mm"] < 0 or goto["target_mm"] > self.top_mm():
             block = "TARGET_RANGE"
         self._owner_cmd = {"mode": "goto", "dir": "stop", "speed": goto["speed"],
                            "target_mm": goto["target_mm"], "block": block,
@@ -576,9 +601,14 @@ class FakeLift:
         if self._owner and now - self._owner_at > LIFT_CMD_TIMEOUT_MS:
             self._lose_owner("CMD_TIMEOUT")
 
-    @staticmethod
-    def _max_run_um() -> int:
-        return LIFT_TOP_MM * 10 * LIFT_MAX_RUN_PCT
+    def top_mm(self) -> int:
+        """上端の閾値 [mm]（設定 camera_top_mm − camera_base_mm。無ければ既定の組）。"""
+        base = self.settings.get("camera_base_mm", CAMERA_BASE_MM_DEFAULT)
+        top = self.settings.get("camera_top_mm", CAMERA_TOP_MM_DEFAULT)
+        return int(top) - int(base)
+
+    def _max_run_um(self) -> int:
+        return self.top_mm() * 10 * LIFT_MAX_RUN_PCT
 
     def _source_ceiling(self, now: int) -> tuple[bool, str, CeilingReport | None, str | None]:
         """距離計を持たない上部モジュールの上昇に使う天井（§2.4）。
@@ -855,7 +885,7 @@ def make_app(web_dir: pathlib.Path, lift: FakeLift) -> web.Application:
             return web.json_response({"errors": ["JSON が読めません"]}, status=400)
         if not isinstance(body, dict):
             return web.json_response({"errors": ["JSON が読めません"]}, status=400)
-        errors = validate_settings(body)
+        errors = validate_settings(body, lift.settings)
         if errors:
             return web.json_response({"errors": errors}, status=400)
         lift.settings = {"lift_up": {k: int(body["lift_up"][k]) for k in ("min", "max", "init")},
@@ -869,7 +899,10 @@ def make_app(web_dir: pathlib.Path, lift: FakeLift) -> web.Application:
                              "ceiling_margin_mm", lift.settings["ceiling_margin_mm"]),
                          # 欠けた PUT は今の値を保つ（2455 に戻さない）
                          "camera_base_mm": body.get(
-                             "camera_base_mm", lift.settings["camera_base_mm"])}
+                             "camera_base_mm", lift.settings.get("camera_base_mm", CAMERA_BASE_MM_DEFAULT)),
+                         # 欠けた PUT は今の値を保つ（3300 に戻さない）
+                         "camera_top_mm": body.get(
+                             "camera_top_mm", lift.settings.get("camera_top_mm", CAMERA_TOP_MM_DEFAULT))}
         lift.using_defaults = False
         return web.json_response({"settings": lift.settings})
 

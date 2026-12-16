@@ -1230,7 +1230,7 @@ test('27 上昇ボタンは緑で塗らない（押している間だけ動く�
     assert.notEqual(style.downBg, 'rgb(31, 122, 53)', '下降ボタンが緑で塗られている');
     assert.ok(!/go\b/.test(style.upClasses), '上昇ボタンに「押すと動く＝緑」のクラスが付いている');
     // 「目標の高さへ」（押すと動く）は verde の .can で塗られる
-    await page.fill('#gotoTarget', '3400');
+    await page.fill('#gotoTarget', '3200'); // 上端 3300（既定）の範囲内（WP-LIFT-27 から範囲に上限がある）
     const goBg = await page.evaluate(() => getComputedStyle(document.getElementById('gotoGo')).backgroundColor);
     assert.equal(goBg, 'rgb(31, 122, 53)', '押せる側の「目標の高さへ」が緑で塗られていない');
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
@@ -1351,6 +1351,146 @@ test('30 スティックを倒したまま hold_timeout_ms より長く保つと
   } finally {
     watcher.close();
     stopCeiling();
+    await cleanup();
+  }
+});
+
+/* --- 31. 上端でのカメラの高さ（WP-LIFT-27。差 99 は保存不可・100 は可・速度保存に高さを載せない・目標範囲） --- */
+test('31 高さの差 99 は保存できず 100 から保存でき、速度の保存は高さを載せず、目標の範囲は上端まで', async (browser) => {
+  const putHeights = async (baseMm, topMm) => {
+    const got = await (await fetch(`${BASE}/api/settings`)).json();
+    const response = await fetch(`${BASE}/api/settings`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(Object.assign({}, got.settings, {camera_base_mm: baseMm, camera_top_mm: topMm})),
+    });
+    if (!response.ok) throw new Error(`PUT /api/settings が ${response.status}`);
+  };
+  const heightsNow = async () => {
+    const s = (await (await fetch(`${BASE}/api/settings`)).json()).settings;
+    return {base: s.camera_base_mm, top: s.camera_top_mm};
+  };
+  await putHeights(2455, 3300);
+  const stopCeiling = keepCeiling();
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    assert.deepEqual(await heightsNow(), {base: 2455, top: 3300}, '前提: 既定の高さ');
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="height"]');
+    const topInput = page.locator('#stTop');
+    assert.equal(await topInput.inputValue(), '3300', '上端の欄に昇降部の値が出る');
+    const note = await page.locator('#stTopNote').textContent();
+    assert.ok(note.includes('上端は下端から 845 mm'), `差の添え書き: ${note}`);
+    assert.ok(note.includes('機械の上端より手前の値にする'), `警告の添え書き: ${note}`);
+    await topInput.fill('2554'); // 下端 2455 から差 99
+    assert.equal(await page.locator('#saveBase').isDisabled(), true, '差 99 は保存できない');
+    await topInput.fill('2555'); // 差 100
+    assert.equal(await page.locator('#saveBase').isDisabled(), false, '差 100 は保存できる');
+    await page.click('#saveBase');
+    await page.waitForFunction(
+      () => document.getElementById('stTop').value === '2555', null, {timeout: 3000});
+    assert.deepEqual(await heightsNow(), {base: 2455, top: 2555}, '保存したら昇降部の値が変わる（中継）');
+    // 速度の保存は PUT に高さを載せない（画面の fetch を数える）
+    await page.click('#secList [data-sec="speed"]');
+    await page.evaluate(() => {
+      window.__puts = [];
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        if (String(url).includes('/api/settings') && options && options.method === 'PUT') {
+          window.__puts.push(String(options.body));
+        }
+        return original(url, options);
+      };
+    });
+    await page.click('#saveSpeed');
+    await page.waitForTimeout(400);
+    const puts = await page.evaluate(() => window.__puts);
+    assert.equal(puts.length, 1, '速度の保存で PUT が 1 回');
+    const speedBody = JSON.parse(puts[0]);
+    assert.equal('camera_top_mm' in speedBody, false, '速度の保存に上端を載せない');
+    assert.equal('camera_base_mm' in speedBody, false, '速度の保存に下端を載せない');
+    assert.deepEqual(await heightsNow(), {base: 2455, top: 2555}, '速度の保存で高さは変わらない');
+    // 目標の範囲は床からの camera_top_mm まで（2555 を超えると押せない）
+    await page.click('#setBack');
+    await page.waitForSelector('#stage');
+    await allowUp(0);
+    await page.fill('#gotoTarget', '3000');
+    await page.waitForTimeout(300);
+    const can3000 = await page.evaluate(() => document.getElementById('gotoGo').classList.contains('can'));
+    assert.equal(can3000, false, '上端 2555 を超える目標は押せない');
+    await page.fill('#gotoTarget', '2555');
+    await page.waitForTimeout(300);
+    const can2555 = await page.evaluate(() => document.getElementById('gotoGo').classList.contains('can'));
+    assert.equal(can2555, true, '上端ちょうどの目標は押せる');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    stopCeiling();
+    await putHeights(2455, 3300).catch(() => {});
+    await cleanup();
+  }
+});
+
+/* --- 32. 設定を開くたびに取り直す（別の画面が下げた上端を古い画面が戻さない。取り直し失敗時は保存できない） --- */
+test('32 設定を開くたびに高さを取り直し、古い上端へ戻さず、取れないときは保存できない', async (browser) => {
+  const putHeights = async (baseMm, topMm) => {
+    const got = await (await fetch(`${BASE}/api/settings`)).json();
+    const response = await fetch(`${BASE}/api/settings`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(Object.assign({}, got.settings, {camera_base_mm: baseMm, camera_top_mm: topMm})),
+    });
+    if (!response.ok) throw new Error(`PUT /api/settings が ${response.status}`);
+  };
+  await putHeights(2455, 3300);
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    await page.waitForFunction(
+      () => typeof current_settings !== 'undefined' && current_settings && current_settings.camera_top_mm === 3300,
+      null, {timeout: 5000});
+    // ページを開いたあと、別の画面（PUT で直接）が上端を下げる
+    await putHeights(2455, 3000);
+    const puts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && request.url().includes('/api/settings')) puts.push(request.postData());
+    });
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="height"]');
+    // 取り直しの返事で欄が新しい値になり、編集できるようになる
+    await page.waitForFunction(
+      () => document.getElementById('stTop').value === '3000' && !document.getElementById('stTop').disabled,
+      null, {timeout: 5000});
+    await page.fill('#stBase', '2400'); // 下端だけ変える
+    assert.equal(await page.locator('#saveBase').isDisabled(), false, '取り直しのあとは保存できる');
+    await page.click('#saveBase');
+    await page.waitForTimeout(600);
+    assert.ok(puts.length >= 1, '高さの保存で PUT が出る');
+    const heightPut = JSON.parse(puts[puts.length - 1]);
+    assert.equal(heightPut.camera_top_mm, 3000, '古い上端 3300 へ戻さず、取り直した値で送る');
+    assert.equal(heightPut.camera_base_mm, 2400);
+    // 取り直しが失敗したときは欄も保存も無効で、理由が出る
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        const method = (options && options.method) || 'GET';
+        if (String(url).includes('/api/settings') && method === 'GET') {
+          return Promise.resolve(new Response('{}', {status: 503}));
+        }
+        return original(url, options);
+      };
+    });
+    await page.click('#setBack');
+    await page.waitForSelector('#stage');
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList [data-sec="height"]');
+    await page.waitForFunction(
+      () => document.getElementById('saveBase').disabled
+        && document.getElementById('stBase').disabled
+        && document.getElementById('stHeightNote').textContent.includes('昇降部から取れないため保存できません'),
+      null, {timeout: 5000});
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    await putHeights(2455, 3300).catch(() => {});
     await cleanup();
   }
 });

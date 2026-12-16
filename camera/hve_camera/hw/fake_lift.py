@@ -27,6 +27,9 @@ LIFT_STATE_PERIOD_MS = 100
 CEILING_MARGIN_MM = 500  # 設定 `ceiling_margin_mm` の既定値（`CEILING_MARGIN_MM_DEFAULT` と同じ）
 CEILING_STALE_MS = 600
 LIFT_GOTO_TOL_MM = 10  # 目標に着いたとみなす幅（lift_core の LIFT_GOTO_TOL_MM と同じ）
+# 床からの高さの設定の既定（`settings.py` の `CAMERA_BASE_MM_DEFAULT`・`CAMERA_TOP_MM_DEFAULT` と同じ）
+CAMERA_BASE_MM_DEFAULT = 2455
+CAMERA_TOP_MM_DEFAULT = 3300
 
 Clock = Callable[[], float]
 
@@ -94,6 +97,9 @@ class FakeLift(LiftPort):
         self._ceiling_standalone_setting = True
         #: 設定 `ceiling_margin_mm`（同上。判定の閾値）
         self._ceiling_margin_mm = CEILING_MARGIN_MM
+        #: 設定 `camera_base_mm`・`camera_top_mm`（同上。差が上端の閾値と連続駆動の上限になる）
+        self._camera_base_mm = CAMERA_BASE_MM_DEFAULT
+        self._camera_top_mm = CAMERA_TOP_MM_DEFAULT
         #: `arm.out` に出す値（`True`＝腕が出ている・`None`＝分からない）
         self._arm_out: Optional[bool] = None
         #: `state.arm` の `attached`・`link`・`confirm`（`out` は `_arm_out`）。`confirm` が番号で
@@ -129,6 +135,15 @@ class FakeLift(LiftPort):
     def set_ceiling_margin_mm(self, margin_mm: int) -> None:
         """設定 `ceiling_margin_mm`。次の周期から判定の閾値にする。"""
         self._ceiling_margin_mm = int(margin_mm)
+
+    def set_camera_heights(self, base_mm: int, top_mm: int) -> None:
+        """設定 `camera_base_mm`・`camera_top_mm`。次の周期から差を全行程にする。"""
+        self._camera_base_mm = int(base_mm)
+        self._camera_top_mm = int(top_mm)
+
+    def top_mm(self) -> int:
+        """全行程 [mm]（`camera_top_mm − camera_base_mm`。差が閾値計算に効く）。"""
+        return self._camera_top_mm - self._camera_base_mm
 
     def set_arm_out(self, out: Optional[bool]) -> None:
         self._arm_out = out
@@ -288,7 +303,7 @@ class FakeLift(LiftPort):
         block = None
         if not self._height_ok:
             block = "HEIGHT_UNKNOWN"
-        elif target_mm < 0 or target_mm > LIFT_TOP_MM:
+        elif target_mm < 0 or target_mm > self.top_mm():
             block = "TARGET_RANGE"
         self._cmd = {"mode": "goto", "press": press, "target_mm": target_mm, "speed": speed, "block": block}
         self._cmd_at_ms = now
@@ -382,7 +397,7 @@ class FakeLift(LiftPort):
                 return "stop", 0, reason
         if direction == "down" and self._bottom:
             return "stop", 0, "BOTTOM"
-        if self._run_travel_um > LIFT_TOP_MM * 10 * LIFT_MAX_RUN_PCT:
+        if self._run_travel_um > self.top_mm() * 10 * LIFT_MAX_RUN_PCT:
             return "stop", 0, "MAX_RUN"
         return direction, speed, "NONE"
 

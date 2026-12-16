@@ -441,6 +441,39 @@ test('天井を使うか（#stCeil）', () => {
   assert.equal(app.ceilingUseText(null, null), '—');
 });
 
+test('目標の範囲と満量は camera_top_mm − camera_base_mm（取れないときは 845。WP-LIFT-27）', () => {
+  assert.equal(app.gaugeFullMm(2000, 3500), 1500);
+  assert.equal(app.gaugeFullMm(1800, 2645), 845);
+  assert.equal(app.gaugeFullMm(1800, null), 845);
+  assert.equal(app.gaugeFullMm(1800, undefined), 845);
+  assert.equal(app.gaugeFullMm(1800), 845);
+  assert.equal(app.targetFromFloor('3500', 2000, 3500), 1500);  // 上端ちょうど
+  assert.equal(app.targetFromFloor('3501', 2000, 3500), null);  // 上端より上
+  assert.equal(app.targetFromFloor('2900', 2000, 3500), 900);
+  const t = app.toggleState('3500', 2000, 0, true, false, 3500);
+  assert.equal(t.goCan, true);
+  const out = app.toggleState('3501', 2000, 0, true, false, 3500);
+  assert.equal(out.goCan, false);
+  assert.match(out.goWhy, /目標は 2000〜3500 mm/);
+  // 引数なし（古い昇降部）は今までどおり 845
+  assert.equal(app.toggleState('2845', 2000, 0, true, false).goCan, true);
+});
+
+test('上端でのカメラの高さは 0〜6000 の整数で、差は 100 mm 以上（§2.5）', () => {
+  assert.equal(app.SETTING_CAMERA_TOP.key, 'camera_top_mm');
+  for (const good of [0, 3300, 6000]) assert.equal(app.validateCameraTop(good).ok, true);
+  for (const bad of [-1, 6001, 3300.5, 'abc', '', null]) assert.equal(app.validateCameraTop(bad).ok, false);
+  assert.equal(app.validateHeights(2000, 2100).ok, true);   // 差ちょうど 100
+  assert.equal(app.validateHeights(2000, 2099).ok, false);  // 差 99
+  assert.match(app.validateHeights(2000, 2099).text, /100 mm 以上/);
+  assert.equal(app.validateHeights(2000, 3500).ok, true);
+  assert.equal(app.validateHeights(5001, 6000).ok, false);
+  assert.equal(app.validateHeights(2000, 6001).ok, false);
+  assert.equal(app.topDiffText(2000, 3500), '上端は下端から 1500 mm');
+  assert.equal(app.topDiffText('', 3500), null);
+  assert.equal(app.topDiffText(2000, null), null);
+});
+
 test('下端でのカメラの高さは 0〜5000 の整数（§4）', () => {
   assert.equal(app.SETTING_CAMERA_BASE.key, 'camera_base_mm');
   for (const good of [0, 1800, 5000]) assert.equal(app.validateCameraBase(good).ok, true);

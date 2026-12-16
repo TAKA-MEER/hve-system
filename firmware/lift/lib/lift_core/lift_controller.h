@@ -86,7 +86,8 @@ class LiftController {
   // 操作・出どころ選びのすべての判定に使う。動いている最中に変えたら次の周期から効く
   void set_ceiling_margin_mm(int mm);
 
-  // 設定をまとめて効かせる（set_motor_max_pct・set_ceiling_standalone・set_ceiling_margin_mm）。
+  // 設定をまとめて効かせる（set_motor_max_pct・set_ceiling_standalone・set_ceiling_margin_mm・
+  // 上端の閾値 camera_top_mm − camera_base_mm と state.top_detect）。
   // main.cpp は起動時と PUT の成功時に、設定の項目を 1 つずつでなくこれを呼ぶ
   void apply_settings(const LiftSettings& settings);
 

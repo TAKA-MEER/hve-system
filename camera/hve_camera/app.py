@@ -57,6 +57,9 @@ from hve_camera.settings import (
     MOTOR_MAX_PCT_DEFAULT,
     CAMERA_BASE_MM_DEFAULT,
     CAMERA_BASE_MM_KEY,
+    CAMERA_TOP_MM_DEFAULT,
+    CAMERA_TOP_MM_KEY,
+    CAMERA_TOP_DIFF_MIN_MM,
     CEILING_MARGIN_MM_DEFAULT,
     CEILING_MARGIN_MM_KEY,
     CEILING_STANDALONE_KEY,
@@ -245,6 +248,7 @@ class CameraApp:
             self._fake_lift_settings[CEILING_STANDALONE_KEY] = True
             self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = CEILING_MARGIN_MM_DEFAULT
             self._fake_lift_settings[CAMERA_BASE_MM_KEY] = CAMERA_BASE_MM_DEFAULT
+            self._fake_lift_settings[CAMERA_TOP_MM_KEY] = CAMERA_TOP_MM_DEFAULT
         else:
             self._fake_lift_settings = None
 
@@ -694,6 +698,8 @@ class CameraApp:
             lift_body[CEILING_MARGIN_MM_KEY] = data[CEILING_MARGIN_MM_KEY]
         if CAMERA_BASE_MM_KEY in data:
             lift_body[CAMERA_BASE_MM_KEY] = data[CAMERA_BASE_MM_KEY]
+        if CAMERA_TOP_MM_KEY in data:
+            lift_body[CAMERA_TOP_MM_KEY] = data[CAMERA_TOP_MM_KEY]
         status, lift_errors = await self._put_lift_settings(lift_body)
         if status is None:
             return web.json_response({"errors": ["昇降部に繋がらない"]}, status=503)
@@ -786,6 +792,10 @@ class CameraApp:
         base_mm = settings.get(CAMERA_BASE_MM_KEY)
         if isinstance(base_mm, int) and not isinstance(base_mm, bool):
             body[CAMERA_BASE_MM_KEY] = base_mm
+        # 同じく、`camera_top_mm` は整数のときだけ載せる
+        top_mm = settings.get(CAMERA_TOP_MM_KEY)
+        if isinstance(top_mm, int) and not isinstance(top_mm, bool):
+            body[CAMERA_TOP_MM_KEY] = top_mm
         if validate_settings(body, self._params, axes=LIFT_AXES):
             return None
         return body
@@ -800,10 +810,19 @@ class CameraApp:
             kept = self._fake_lift_settings.get(CEILING_STANDALONE_KEY, True)
             kept_margin = self._fake_lift_settings.get(CEILING_MARGIN_MM_KEY, CEILING_MARGIN_MM_DEFAULT)
             kept_base = self._fake_lift_settings.get(CAMERA_BASE_MM_KEY, CAMERA_BASE_MM_DEFAULT)
+            kept_top = self._fake_lift_settings.get(CAMERA_TOP_MM_KEY, CAMERA_TOP_MM_DEFAULT)
+            # 片方だけ変えたときの差は、引き継いだ値と合わせて実物の昇降部と同じように見る
+            eff_base = body.get(CAMERA_BASE_MM_KEY, kept_base)
+            eff_top = body.get(CAMERA_TOP_MM_KEY, kept_top)
+            if (isinstance(eff_base, int) and not isinstance(eff_base, bool)
+                    and isinstance(eff_top, int) and not isinstance(eff_top, bool)
+                    and eff_top - eff_base < CAMERA_TOP_DIFF_MIN_MM):
+                return 400, [f"{CAMERA_TOP_MM_KEY}: 下端から {CAMERA_TOP_DIFF_MIN_MM} mm 以上にしてください"]
             self._fake_lift_settings = {axis: dict(body[axis]) for axis in LIFT_AXES}
             self._fake_lift_settings[CEILING_STANDALONE_KEY] = kept
             self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = kept_margin
             self._fake_lift_settings[CAMERA_BASE_MM_KEY] = kept_base
+            self._fake_lift_settings[CAMERA_TOP_MM_KEY] = kept_top
             self._fake_lift_settings[MOTOR_MAX_PCT_KEY] = body[MOTOR_MAX_PCT_KEY]
             if CEILING_STANDALONE_KEY in body:
                 self._fake_lift_settings[CEILING_STANDALONE_KEY] = body[CEILING_STANDALONE_KEY]
@@ -814,8 +833,15 @@ class CameraApp:
                 self._fake_lift_settings[CEILING_MARGIN_MM_KEY] = body[CEILING_MARGIN_MM_KEY]
             if CAMERA_BASE_MM_KEY in body:
                 self._fake_lift_settings[CAMERA_BASE_MM_KEY] = body[CAMERA_BASE_MM_KEY]
+            if CAMERA_TOP_MM_KEY in body:
+                self._fake_lift_settings[CAMERA_TOP_MM_KEY] = body[CAMERA_TOP_MM_KEY]
             if fake is not None and hasattr(fake, "set_ceiling_margin_mm"):
                 fake.set_ceiling_margin_mm(self._fake_lift_settings[CEILING_MARGIN_MM_KEY])
+            if fake is not None and hasattr(fake, "set_camera_heights"):
+                fake.set_camera_heights(
+                    self._fake_lift_settings[CAMERA_BASE_MM_KEY],
+                    self._fake_lift_settings[CAMERA_TOP_MM_KEY],
+                )
             return 200, []
         base = await self._lift_http_base()
         if base is None:

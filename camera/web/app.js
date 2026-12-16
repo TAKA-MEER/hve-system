@@ -186,18 +186,42 @@ function floorToTargetMm(floorMm, baseMm) {
   return Number(floorMm) - Number(baseMm);
 }
 
-/** 目標の範囲（床から。`camera_base_mm` 〜 `camera_base_mm + lift_top_mm`。上端が分からなければ上限を見ない） */
+/**
+ * 上端でのカメラの高さ（床から）`camera_top_mm`。取れなかったり有限でないときだけ `null`
+ * （`state` には載っていない。設定 `camera_top_mm` から取る。ui-th §4）。
+ */
+function topMm(settings) {
+  const value = settings ? Number(settings.camera_top_mm) : NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 高さのゲージの満量 [mm]（下端からの高さ）＝ `camera_top_mm − camera_base_mm`。
+ * 上端が取れないときは従来の固定 845（`lift_gauge_full_mm`）。
+ */
+function gaugeFullMm(baseMm, topMm) {
+  const top = Number(topMm);
+  if (topMm === null || topMm === undefined || !Number.isFinite(top)) return lift_gauge_full_mm;
+  const base = Number(baseMm);
+  return top - (Number.isFinite(base) ? base : camera_base_default_mm);
+}
+
+/**
+ * 目標の範囲（床から。`camera_base_mm` 〜 `camera_top_mm`）。
+ * 上端が分からなければ `camera_base_mm + 845` を上限にする（昇降部の画面と同じ。ui-th §1.4）。
+ */
 function gotoRangeMm(baseMm, topMm) {
   const min = Number(baseMm);
   const top = Number(topMm);
-  const max = Number.isFinite(top) && top > 0 ? min + top : null;
+  const max = topMm !== null && topMm !== undefined && Number.isFinite(top) && top > 0
+    ? top : min + lift_gauge_full_mm;
   return {min, max};
 }
 
 /**
  * 「目標の高さへ」が押せるか（ui-th §1.4）。**入力欄の今の値で毎回計算する**（2026-12-04 の案モックアップで、
  * 直前の「下端へ」の目標で判定して下端で押せなかった不具合を直した）。
- * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_base_mm + lift_top_mm`（上端が分からなければ上限を見ない）。
+ * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_top_mm`（上端が分からなければ下端 + 845）。
  * @returns {{can: boolean, why: string}}
  */
 function gotoReady(state, stale, baseMm, topMm, inputValue, currentFloorMm, moving) {
@@ -772,13 +796,17 @@ function connect() {
   });
 }
 
+/* 設定画面の取り直しの結果を覚えるだけ（速度スライダーの今の位置は初期値へ戻さない） */
+function storeSettings(settings) {
+  current_settings = settings;
+}
 function loadSettings() {
   fetch('/api/settings')
     .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
     .then((body) => {
       current_settings = body.settings;
       applySettings(body.settings);
-      if (typeof onSettingsLoaded === 'function') onSettingsLoaded(body.settings);
+      if (typeof onSettingsLoaded === 'function') onSettingsLoaded(body.settings, true);
     })
     .catch(() => {
       /* 読めなかったときは HTML に書いた既定のまま動かし、次の見直しのときに読み直す */
@@ -1195,11 +1223,11 @@ function renderHeader(state, stale) {
 function renderGotoToggle(state, stale) {
   const lift = state.lift || {};
   const base = baseMm(current_settings);
-  const topMm = lift.top_mm !== undefined && lift.top_mm !== null ? Number(lift.top_mm) : null;
+  const top = topMm(current_settings);
   const moving = goto_id !== null;
   const inputEl = $('gotoTarget');
   const floorNow = floorHeightMm(base, lift.height_mm, lift.height_ok);
-  const ready = gotoReady(state, stale, base, topMm, inputEl ? inputEl.value : '', floorNow, moving);
+  const ready = gotoReady(state, stale, base, top, inputEl ? inputEl.value : '', floorNow, moving);
   const stopBtn = $('gotoStop');
   stopBtn.classList.toggle('can', moving);
   stopBtn.classList.toggle('dis', !moving);
@@ -1320,9 +1348,8 @@ function render() {
   vrBtn.classList.toggle('dis', camBlocked);
   vrBtn.dataset.why = camBlocked ? camWhy : '';
 
-  // 高さのゲージ。上端が設定されたら上端の線と満量に使う
-  const hasTop = isFinite(Number(lift.top_mm)) && lift.top_mm !== null && Number(lift.top_mm) > 0;
-  const full = hasTop ? Number(lift.top_mm) : lift_gauge_full_mm;
+  // 高さのゲージ。満量は設定の `camera_top_mm − camera_base_mm`（取れなければ 845）
+  const full = gaugeFullMm(baseMm(current_settings), topMm(current_settings));
   const height = lift.height_ok === false ? 0 : Number(lift.height_mm) || 0;
   const gauge = $('gauge');
   gauge.querySelector('.fill').style.height = `${Math.min(100, Math.max(0, (height / full) * 100))}%`;
@@ -1494,6 +1521,6 @@ if (typeof module === 'object' && module !== null) {
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
     ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
-    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm,
+    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm, topMm, gaugeFullMm, storeSettings,
   };
 }

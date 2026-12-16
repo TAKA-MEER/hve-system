@@ -87,6 +87,14 @@ CAMERA_BASE_MM_DEFAULT = 2455
 CAMERA_BASE_MM_MIN = 0
 CAMERA_BASE_MM_MAX = 5000
 
+#: 上端でのカメラの高さ [mm] の項目名・既定値・範囲（床から。0〜6000 の整数。昇降部の設定）。
+#: camera_base_mm と合わせて、差は 100 mm 以上（protocol §3）。
+CAMERA_TOP_MM_KEY = "camera_top_mm"
+CAMERA_TOP_MM_DEFAULT = 3300
+CAMERA_TOP_MM_MIN = 0
+CAMERA_TOP_MM_MAX = 6000
+CAMERA_TOP_DIFF_MIN_MM = 100
+
 #: ヨーの白線のしきい値の設定の項目名・既定値・範囲（[-yaw-home.md](../../docs/plan/detailed/DetailedDesign-yaw-home.md) §8）。
 YAW_LINE_KEY = "yaw_line"
 YAW_LINE_DEFAULT = {"on_raw": 600, "off_raw": 400}
@@ -136,6 +144,7 @@ def validate_settings(
         _check_ceiling_standalone(data, errors)
         _check_ceiling_margin_mm(data, errors)
         _check_camera_base_mm(data, errors)
+        _check_camera_top_mm(data, errors)
 
     return errors
 
@@ -389,6 +398,36 @@ def _check_camera_base_mm(data: Mapping[str, Any], errors: list[str]) -> None:
     if not CAMERA_BASE_MM_MIN <= value <= CAMERA_BASE_MM_MAX:
         errors.append(
             f"{CAMERA_BASE_MM_KEY}: {CAMERA_BASE_MM_MIN}〜{CAMERA_BASE_MM_MAX} mm の整数にしてください"
+        )
+
+
+def _check_camera_top_mm(data: Mapping[str, Any], errors: list[str]) -> None:
+    """`camera_top_mm`（0〜6000 の整数。**無くてもよい**）を見る。真偽値・小数・文字列は通さない。
+
+    差（上端 − 下端）は、本文に両方の高さがあるときだけ 100 mm 以上を見る。
+    片方だけなら昇降部の返事に従う（詳細設計 ui-th §4）ため、ここでは突き合わせない。
+    """
+    if CAMERA_TOP_MM_KEY not in data:
+        return
+    value = data[CAMERA_TOP_MM_KEY]
+    if isinstance(value, bool) or not isinstance(value, int):
+        errors.append(f"{CAMERA_TOP_MM_KEY}: 整数にしてください")
+        return
+    if not CAMERA_TOP_MM_MIN <= value <= CAMERA_TOP_MM_MAX:
+        errors.append(
+            f"{CAMERA_TOP_MM_KEY}: {CAMERA_TOP_MM_MIN}〜{CAMERA_TOP_MM_MAX} mm の整数にしてください"
+        )
+        return
+    if CAMERA_BASE_MM_KEY not in data:
+        return
+    base = data[CAMERA_BASE_MM_KEY]
+    if isinstance(base, bool) or not isinstance(base, int):
+        return  # 下端の側の誤りはそちらで出す
+    if not CAMERA_BASE_MM_MIN <= base <= CAMERA_BASE_MM_MAX:
+        return
+    if value - base < CAMERA_TOP_DIFF_MIN_MM:
+        errors.append(
+            f"{CAMERA_TOP_MM_KEY}: 下端から {CAMERA_TOP_DIFF_MIN_MM} mm 以上にしてください"
         )
 
 
