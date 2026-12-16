@@ -70,6 +70,10 @@ const CEILING_UNSUPPORTED_TEXT = '昇降部が対応していません';
 
 /* 画面に出している下書き。閉じる操作では元に戻さない（保存しない） */
 let settings_draft = null;
+/* 設定画面を開いてから GET /api/settings を取り直せたか（古い高さでの保存を防ぐ） */
+let heights_fetched = false;
+let heights_fetch_seq = 0;
+const HEIGHTS_FETCH_FAILED_TEXT = '昇降部から取れないため保存できません';
 /* ヨーの原点取りのセンサの下書き（`{on_raw, off_raw}`）と、開いたときに `GET /api/yaw_line` で入れた保存値 */
 let yaw_line_draft = null;
 let yaw_line_saved = null;
@@ -426,8 +430,8 @@ function validateBaseInputs() {
   const err = document.getElementById('stErr');
   if (err) err.textContent = settingsErrorText(errors);
   const save = document.getElementById('saveBase');
-  if (save) save.disabled = errors.length > 0;
-  return errors.length === 0;
+  if (save) save.disabled = errors.length > 0 || !heights_fetched;
+  return errors.length === 0 && heights_fetched;
 }
 
 /* 仮値で動作中のパラメータ（state.provisional）の説明文。読み取り専用。 */
@@ -436,8 +440,18 @@ function provisionalText(names) {
   return `仮値で動作中（実測で確定するまで。ここでは変えられない）: ${body}`;
 }
 
-/* 設定が読めたときに呼ばれる（app.js の loadSettings から）。下書きと各区分の欄を現在の値にする */
-function onSettingsLoaded(settings) {
+/*
+ * 設定が読めたときに呼ばれる（app.js の loadSettings から）。下書きと各区分の欄を現在の値にする。
+ * `fresh` が真（取り直しの返事）でなければ高さの欄は無効のままにする
+ * （取り直しの途中で利用者の編集を黙って上書きしないため）。
+ */
+function onSettingsLoaded(settings, fresh) {
+  heights_fetched = fresh !== false;
+  if (heights_fetched) {
+    heights_fetch_seq += 1; // 取り直しの古い返事を無効にする
+    const heightNote = document.getElementById('stHeightNote');
+    if (heightNote) heightNote.textContent = '';
+  }
   initDraft(settings);
   buildSpeedTable();
   const standalone = document.getElementById('stStandalone');
@@ -462,7 +476,7 @@ function onSettingsLoaded(settings) {
   const baseSupported = settings_draft[SETTING_BASE.key] !== undefined;
   if (baseInput) {
     baseInput.value = baseSupported ? String(settings_draft[SETTING_BASE.key]) : String(CAMERA_BASE_DEFAULT);
-    baseInput.disabled = !baseSupported;
+    baseInput.disabled = !baseSupported || !heights_fetched;
   }
   const baseNote = document.getElementById('stBaseNote');
   if (baseNote) baseNote.textContent = baseSupported ? '' : '昇降部から取れない';
@@ -471,7 +485,7 @@ function onSettingsLoaded(settings) {
   const topSupported = settings_draft[SETTING_TOP.key] !== undefined;
   if (topInput) {
     topInput.value = topSupported ? String(settings_draft[SETTING_TOP.key]) : String(CAMERA_TOP_DEFAULT);
-    topInput.disabled = !topSupported;
+    topInput.disabled = !topSupported || !heights_fetched;
   }
   const topNote = document.getElementById('stTopNote');
   if (topNote) topNote.textContent = topDiffText(settings_draft[SETTING_BASE.key], topSupported ? settings_draft[SETTING_TOP.key] : undefined);
@@ -480,10 +494,46 @@ function onSettingsLoaded(settings) {
   validateBaseInputs();
 }
 
+/*
+ * 設定画面を開くときに設定を取り直す。返事が来るまで「高さ」の欄と保存は無効
+ * （別の画面が変えた上端を、開いたままの古い画面が下端だけ直して戻さないため）。
+ * 失敗したら無効のまま理由を出す。速度スライダーの今の位置は変えない
+ * （`storeSettings` は覚えるだけで、スライダーを初期値へ戻さない）。
+ */
+function refreshSettings() {
+  const seq = ++heights_fetch_seq;
+  heights_fetched = false;
+  const baseInput = document.getElementById('stBase');
+  if (baseInput) baseInput.disabled = true;
+  const topInput = document.getElementById('stTop');
+  if (topInput) topInput.disabled = true;
+  const save = document.getElementById('saveBase');
+  if (save) save.disabled = true;
+  const note = document.getElementById('stHeightNote');
+  if (note) note.textContent = '';
+  fetch('/api/settings')
+    .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
+    .then((body) => {
+      if (seq !== heights_fetch_seq || !body || !body.settings) return;
+      if (typeof storeSettings === 'function') storeSettings(body.settings);
+      onSettingsLoaded(body.settings, true);
+    })
+    .catch(() => {
+      if (seq !== heights_fetch_seq) return;
+      heights_fetched = false;
+      if (baseInput) baseInput.disabled = true;
+      if (topInput) topInput.disabled = true;
+      if (save) save.disabled = true;
+      if (note) note.textContent = HEIGHTS_FETCH_FAILED_TEXT;
+      validateBaseInputs();
+    });
+}
+
 /* 設定画面を開く（画面の切り替えは app.js が行う） */
 function showSettingsScreen() {
   const settings = currentSettings();
-  if (settings) onSettingsLoaded(settings);
+  if (settings) onSettingsLoaded(settings, false);
+  refreshSettings();
   // ヨーの原点取りのセンサの欄（開いたときに GET で入れる）
   const ylOn = document.getElementById('ylOn');
   const ylOff = document.getElementById('ylOff');
@@ -782,5 +832,5 @@ function initSettingsScreen() {
 if (typeof document !== 'undefined') initSettingsScreen();
 
 if (typeof module === 'object' && module !== null) {
-  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_BASE, SETTING_YAW_LINE, MOTOR_NOTE, CAMERA_BASE_DEFAULT, SETTING_TOP, CAMERA_TOP_DEFAULT, TOP_DIFF_MIN_MM, TOP_WARNING_TEXT, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateCeilingDraft, validateBaseDraft, validateTopDraft, validateHeightsDraft, topDiffText, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText, provisionalText, updateConnPane, syncCtlInputs, onSettingsLoaded, showSettingsScreen};
+  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_BASE, SETTING_YAW_LINE, MOTOR_NOTE, CAMERA_BASE_DEFAULT, SETTING_TOP, CAMERA_TOP_DEFAULT, TOP_DIFF_MIN_MM, TOP_WARNING_TEXT, HEIGHTS_FETCH_FAILED_TEXT, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateCeilingDraft, validateBaseDraft, validateTopDraft, validateHeightsDraft, topDiffText, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText, provisionalText, updateConnPane, syncCtlInputs, onSettingsLoaded, showSettingsScreen, refreshSettings};
 }

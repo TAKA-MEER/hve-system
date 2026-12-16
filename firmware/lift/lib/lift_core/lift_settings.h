@@ -51,7 +51,7 @@ inline int lift_settings_top_mm(const LiftSettings& settings) {
 // CEILING_MARGIN_MM_MIN〜CEILING_MARGIN_MM_MAX、camera_base_mm は
 // CAMERA_BASE_MM_MIN〜CAMERA_BASE_MM_MAX、camera_top_mm は
 // CAMERA_TOP_MM_MIN〜CAMERA_TOP_MM_MAX かつ差（camera_top_mm − camera_base_mm）が
-// LIFT_TOP_MM 以上なら true
+// LIFT_TOP_MM_MIN 以上なら true
 bool validate_lift_settings(const LiftSettings& settings);
 
 // JSON ⇔ 構造体。形は {"lift_up":{"min":..,"max":..,"init":..},"lift_down":{...},"motor_max_pct":50,

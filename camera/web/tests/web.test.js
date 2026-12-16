@@ -595,7 +595,8 @@ test('床からの高さは camera_base_mm + height_mm、読めなければ null
   assert.equal(app.floorToTargetMm(2400, 1800), 600);
   assert.equal(app.floorToTargetMm(1800, 1800), 0);
   assert.deepEqual(app.gotoRangeMm(1800, 3000), {min: 1800, max: 3000}); // 第2引数は床からの camera_top_mm
-  assert.deepEqual(app.gotoRangeMm(1800, null), {min: 1800, max: null}); // 上端が分からなければ上限を見ない
+  assert.deepEqual(app.gotoRangeMm(1800, null), {min: 1800, max: 2645}); // 上端が分からなければ下端 + 845（昇降部の画面と同じ）
+  assert.deepEqual(app.gotoRangeMm(2455, undefined), {min: 2455, max: 3300});
   assert.equal(app.heightDisplayText(1800, {height_mm: 500, height_ok: true}), '2300<small>mm</small>');
   assert.equal(app.heightDisplayText(1800, {height_mm: 500, height_ok: false}), '読めない');
 });
@@ -698,8 +699,8 @@ test('目標の高さへが押せるかの判定は入力欄の今の値で毎�
     lift: Object.assign({link: 'ok', height_ok: true, height_mm: 1200, bottom: false, owner: null, top_detect: true}, extra || {}),
     ceiling: {ok: true},
   });
-  // 床から 3000＝下端から 1200。いまと同じは押せない
-  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '3000', 3000, false), {can: false, why: 'すでに目標の高さです'});
+  // 床から 2600＝下端から 800（上端が分からないときの上限 2645 の内側）。いまと同じは押せない
+  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '2600', 2600, false), {can: false, why: 'すでに目標の高さです'});
   // 下端にいても押せる（2026-12-04 の案モックアップの不具合）
   const bottom = at({height_mm: 0, bottom: true});
   const ready = app.gotoReady(bottom, false, 1800, null, '2400', 1800, false);
@@ -707,10 +708,12 @@ test('目標の高さへが押せるかの判定は入力欄の今の値で毎�
   // 範囲の外
   assert.deepEqual(app.gotoReady(at(), false, 1800, 3000, '1000', 3000, false).why, '目標は 1800〜3000 mm です');
   assert.equal(app.gotoReady(at(), false, 1800, 3000, '3100', 3000, false).can, false);
-  assert.equal(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).can, true); // 上端が分からなければ上限を見ない
+  assert.equal(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).can, false); // 上端が分からなければ上限は下端 + 845
+  assert.deepEqual(app.gotoReady(at(), false, 1800, null, '99999', 3000, false).why, '目標は 1800〜2645 mm です');
   // 変更後の値で再計算する（入力欄主体）
   assert.equal(app.gotoReady(at(), false, 1800, null, '100', 3000, false).can, false);
-  assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, false).can, true);
+  assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, false).can, false); // 上限 2645 の外
+  assert.equal(app.gotoReady(at(), false, 1800, null, '2600', 3000, false).can, true); // 上限の内側なら押せる
   // 移動中・切断・持ち主・高さが読めない
   assert.equal(app.gotoReady(at(), false, 1800, null, '3500', 3000, true).why, '移動中です');
   assert.equal(app.gotoReady(at(), true, 1800, null, '3500', 3000, false).why, 'カメラモジュールと切断');
@@ -723,7 +726,7 @@ test('目標の高さへが押せるかの判定は入力欄の今の値で毎�
   // 天井が近い（上昇側）は押せない。下降側は押せる
   const near = at();
   near.ceiling.ok = false;
-  assert.equal(app.gotoReady(near, false, 1800, null, '3500', 3000, false).why, '天井が近いため上昇できません');
+  assert.equal(app.gotoReady(near, false, 1800, 4000, '3500', 3000, false).why, '天井が近いため上昇できません');
   assert.equal(app.gotoReady(near, false, 1800, null, '2500', 3000, false).can, true);
 });
 

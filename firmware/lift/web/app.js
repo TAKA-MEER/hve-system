@@ -453,6 +453,9 @@ let base_value = CAMERA_BASE_MM_DEFAULT; // 設定の camera_base_mm（取れな
 let base_available = true;               // false のとき「昇降部から取れない」を出す
 let top_value = CAMERA_TOP_MM_DEFAULT;   // 設定の camera_top_mm（取れなければ範囲・満量は 845）
 let top_available = true;                // false のとき上端の欄は無効（古い昇降部。PUT に載せない）
+let heights_fetched = false;             // 設定画面を開いてから GET /api/settings を取り直せたか（古い高さでの保存を防ぐ）
+let heights_fetch_seq = 0;               // 取り直しの世代（古い返事で新しい欄を上書きしない）
+const HEIGHTS_FETCH_FAILED_TEXT = '昇降部から取れないため保存できません';
 let recent_fault = null;                 // 直近の異常 {text, at}
 let update_phase = null;                 // ファームの無線更新の phase（'start' / 'failed' / null）
 let why_el = null;
@@ -537,32 +540,71 @@ function connect() {
     if (goto_mode) clearGoto();
   });
 }
+/* GET /api/settings の結果を覚える（速度スライダーには触らない。取り直しで今の位置を初期値へ戻さないため） */
+function applyFetchedSettings(settings) {
+  current_settings = settings;
+  if (settings && settings[SETTING_CAMERA_BASE.key] !== undefined
+      && settings[SETTING_CAMERA_BASE.key] !== null) {
+    base_value = settings[SETTING_CAMERA_BASE.key];
+    base_available = true;
+  } else {
+    base_available = false;
+  }
+  if (settings && settings[SETTING_CAMERA_TOP.key] !== undefined
+      && settings[SETTING_CAMERA_TOP.key] !== null
+      && Number.isFinite(Number(settings[SETTING_CAMERA_TOP.key]))) {
+    top_value = settings[SETTING_CAMERA_TOP.key];
+    top_available = true;
+  } else {
+    top_available = false;
+  }
+}
 function loadSettings() {
   fetch('/api/settings')
     .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
     .then((body) => {
-      current_settings = body.settings;
-      if (body.settings && body.settings[SETTING_CAMERA_BASE.key] !== undefined
-          && body.settings[SETTING_CAMERA_BASE.key] !== null) {
-        base_value = body.settings[SETTING_CAMERA_BASE.key];
-        base_available = true;
-      } else {
-        base_available = false;
-      }
-      if (body.settings && body.settings[SETTING_CAMERA_TOP.key] !== undefined
-          && body.settings[SETTING_CAMERA_TOP.key] !== null
-          && Number.isFinite(Number(body.settings[SETTING_CAMERA_TOP.key]))) {
-        top_value = body.settings[SETTING_CAMERA_TOP.key];
-        top_available = true;
-      } else {
-        top_available = false;
-      }
+      applyFetchedSettings(body.settings);
+      heights_fetched = true;
       applySettings(body.settings);
       render();
     })
     .catch(() => {
       base_available = false;
       top_available = false;
+    });
+}
+/**
+ * 設定画面を開くときに設定を取り直す。返事が来るまで「高さ」の欄と保存は無効
+ * （別の画面が変えた上端を、開いたままの古い画面が下端だけ直して戻さないため）。
+ * 失敗したら無効のまま理由を出す。速度スライダーの今の位置は変えない。
+ */
+function refreshSettings() {
+  const seq = ++heights_fetch_seq;
+  heights_fetched = false;
+  $('stBase').disabled = true;
+  $('stTop').disabled = true;
+  $('saveBase').disabled = true;
+  $('stHeightNote').textContent = '';
+  fetch('/api/settings')
+    .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
+    .then((body) => {
+      if (seq !== heights_fetch_seq || !body || !body.settings) return;
+      applyFetchedSettings(body.settings);
+      heights_fetched = true;
+      $('stBase').value = String(cameraBase());
+      if (top_available && cameraTop() !== null) $('stTop').value = String(cameraTop());
+      $('stBase').disabled = false;
+      $('stTop').disabled = !top_available;
+      validateHeightInputs();
+      render();
+    })
+    .catch(() => {
+      if (seq !== heights_fetch_seq) return;
+      heights_fetched = false;
+      $('stBase').disabled = true;
+      $('stTop').disabled = true;
+      $('saveBase').disabled = true;
+      $('stHeightNote').textContent = HEIGHTS_FETCH_FAILED_TEXT;
     });
 }
 
@@ -832,11 +874,16 @@ function render() {
     $('stBase').value = String(base);
     $('stBaseNote').textContent = '';
   }
+  // 取り直しの途中は高さの欄を編集させない（返事で利用者の編集を黙って上書きしないため）
+  if (!heights_fetched) {
+    $('stBase').disabled = true;
+    $('saveBase').disabled = true;
+  }
   if (!top_available) {
     $('stTop').disabled = true;
     $('stTopNote').textContent = 'この昇降部は上端の設定に対応していません（古いファーム。保存しても送りません）';
   } else {
-    $('stTop').disabled = false;
+    $('stTop').disabled = !heights_fetched;
     if (!settingsShown && !$('stTop').matches(':focus')) $('stTop').value = String(cameraTop());
     updateTopNote();
   }
@@ -849,12 +896,12 @@ function updateTopNote() {
 function validateHeightInputs() {
   updateTopNote();
   if (!top_available) {
-    $('saveBase').disabled = false;
-    return true;
+    $('saveBase').disabled = !heights_fetched;
+    return heights_fetched;
   }
   const checked = validateHeights($('stBase').value, $('stTop').value);
-  $('saveBase').disabled = !checked.ok;
-  return checked.ok;
+  $('saveBase').disabled = !checked.ok || !heights_fetched;
+  return checked.ok && heights_fetched;
 }
 
 function tick() {
@@ -872,6 +919,7 @@ function showSettings() {
   $('stBase').value = String(cameraBase());
   if (top_available && cameraTop() !== null) $('stTop').value = String(cameraTop());
   validateHeightInputs();
+  refreshSettings();
 }
 function showMain() {
   $('scSet').classList.remove('show');
@@ -1022,6 +1070,7 @@ async function saveCeilSettings() {
   if (saved) savedToast(saved);
 }
 async function saveBaseSetting() {
+  if (!heights_fetched) return; // 取り直せていない（古い高さで保存しない）
   // 「高さ」区分の保存だけが下端・上端の高さを載せる（昇降部が対応しているときだけ上端も）
   const checked = top_available
     ? validateHeights($('stBase').value, $('stTop').value)

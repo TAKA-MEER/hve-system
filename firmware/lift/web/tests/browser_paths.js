@@ -923,6 +923,70 @@ test('22 上端を保存すると PUT に載り、差が 100 未満では保存�
   }
 });
 
+/* --- 23. 設定を開くたびに取り直す（別の画面が下げた上端を古い画面が戻さない。取り直し失敗時は保存できない） --- */
+test('23 設定を開くたびに高さを取り直し、古い上端へ戻さず、取れないときは保存できない', async (browser) => {
+  const putHeights = async (baseMm, topMm) => {
+    const got = await (await fetch(`${BASE}/api/settings`)).json();
+    const response = await fetch(`${BASE}/api/settings`, {
+      method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...got.settings, camera_base_mm: baseMm, camera_top_mm: topMm}),
+    });
+    if (!response.ok) throw new Error(`PUT /api/settings が ${response.status}`);
+  };
+  await putHeights(2455, 3300);
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    await page.waitForFunction(
+      () => typeof current_settings !== 'undefined' && current_settings && current_settings.camera_top_mm === 3300,
+      null, {timeout: 5000});
+    // ページを開いたあと、別の画面（PUT で直接）が上端を下げる
+    await putHeights(2455, 3000);
+    const puts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT') puts.push(request.postData());
+    });
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=height]');
+    // 取り直しの返事で欄が新しい値になり、編集できるようになる
+    await page.waitForFunction(
+      () => document.getElementById('stTop').value === '3000' && !document.getElementById('stTop').disabled,
+      null, {timeout: 5000});
+    await page.fill('#stBase', '2400'); // 下端だけ変える
+    assert.equal(await page.locator('#saveBase').isDisabled(), false, '取り直しのあとは保存できる');
+    await page.click('#saveBase');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
+    const heightPut = puts.map((p) => JSON.parse(p)).find((b) => 'camera_base_mm' in b);
+    assert.ok(heightPut, `高さの PUT が見つからない: ${JSON.stringify(puts)}`);
+    assert.equal(heightPut.camera_top_mm, 3000, '古い上端 3300 へ戻さず、取り直した値で送る');
+    assert.equal(heightPut.camera_base_mm, 2400);
+    // 取り直しが失敗したときは欄も保存も無効で、理由が出る
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        const method = (options && options.method) || 'GET';
+        if (String(url).includes('/api/settings') && method === 'GET') {
+          return Promise.resolve(new Response('{}', {status: 503}));
+        }
+        return original(url, options);
+      };
+    });
+    await page.click('#setBack');
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=height]');
+    await page.waitForFunction(
+      () => document.getElementById('saveBase').disabled
+        && document.getElementById('stBase').disabled
+        && document.getElementById('stHeightNote').textContent.includes('昇降部から取れないため保存できません'),
+      null, {timeout: 5000});
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    await putHeights(2455, 3300).catch(() => {});
+    await cleanup();
+  }
+});
+
 (async () => { await page.keyboard.press('Escape'); });
 
 (async () => {

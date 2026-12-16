@@ -206,18 +206,22 @@ function gaugeFullMm(baseMm, topMm) {
   return top - (Number.isFinite(base) ? base : camera_base_default_mm);
 }
 
-/** 目標の範囲（床から。`camera_base_mm` 〜 `camera_top_mm`。上端が分からなければ上限を見ない） */
+/**
+ * 目標の範囲（床から。`camera_base_mm` 〜 `camera_top_mm`）。
+ * 上端が分からなければ `camera_base_mm + 845` を上限にする（昇降部の画面と同じ。ui-th §1.4）。
+ */
 function gotoRangeMm(baseMm, topMm) {
   const min = Number(baseMm);
   const top = Number(topMm);
-  const max = topMm !== null && topMm !== undefined && Number.isFinite(top) && top > 0 ? top : null;
+  const max = topMm !== null && topMm !== undefined && Number.isFinite(top) && top > 0
+    ? top : min + lift_gauge_full_mm;
   return {min, max};
 }
 
 /**
  * 「目標の高さへ」が押せるか（ui-th §1.4）。**入力欄の今の値で毎回計算する**（2026-12-04 の案モックアップで、
  * 直前の「下端へ」の目標で判定して下端で押せなかった不具合を直した）。
- * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_top_mm`（上端が分からなければ上限を見ない）。
+ * 入力欄は床からの mm。範囲は `camera_base_mm` 〜 `camera_top_mm`（上端が分からなければ下端 + 845）。
  * @returns {{can: boolean, why: string}}
  */
 function gotoReady(state, stale, baseMm, topMm, inputValue, currentFloorMm, moving) {
@@ -792,13 +796,17 @@ function connect() {
   });
 }
 
+/* 設定画面の取り直しの結果を覚えるだけ（速度スライダーの今の位置は初期値へ戻さない） */
+function storeSettings(settings) {
+  current_settings = settings;
+}
 function loadSettings() {
   fetch('/api/settings')
     .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
     .then((body) => {
       current_settings = body.settings;
       applySettings(body.settings);
-      if (typeof onSettingsLoaded === 'function') onSettingsLoaded(body.settings);
+      if (typeof onSettingsLoaded === 'function') onSettingsLoaded(body.settings, true);
     })
     .catch(() => {
       /* 読めなかったときは HTML に書いた既定のまま動かし、次の見直しのときに読み直す */
@@ -1513,6 +1521,6 @@ if (typeof module === 'object' && module !== null) {
     formatSpeed, streamUrl, reasonText, ceilingText, standaloneCeilingText, heightText, holdBlocked, stateStale,
     ceilGapText, heightDisplayText, liftSpeedText, baseMm, statePillSpec, faultItems, faultBoxHtml, recentFaultStep, clockText, gotoReady, gotoBottomWhy,
     topDetectText, ownerText, buttonNoteText, liftUiText, liftLink, snapshotUrl, liftStateText,
-    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm, topMm, gaugeFullMm,
+    probeOutcome, liftGotoMessage, liftGotoSpeed, liftGotoFinished, lift_gauge_full_mm, topMm, gaugeFullMm, storeSettings,
   };
 }
