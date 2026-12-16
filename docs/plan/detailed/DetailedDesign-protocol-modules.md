@@ -1,11 +1,11 @@
-# 通信 — 上部モジュールの複数対応（案）
+# 通信 — 上部モジュールの複数対応
 
-[DetailedDesign-protocol.md](DetailedDesign-protocol.md) §2（昇降部の WS）を、spec の 2026-11-01 以降の決まりに合わせて広げる案。
-**状態: 2026-11-05 に fk-system・ss-system が確かめ済み（§6）。作業パケットは `WP-LIFT-13`・`WP-LIFT-14`・`WP-LIFTUI-03`・`WP-CAM-10`（[-packets.md](DetailedDesign-packets.md)）。新しい名前は [-names.md](DetailedDesign-names.md) へ移した。**実装済み**（`WP-LIFT-13`・`WP-LIFTUI-03`・`WP-CAM-10` は 2026-11-06、`WP-LIFT-14` は 2026-11-16 にマージ。[ImplementationPlan.md](../ImplementationPlan.md) §6 の行 8）。**
+[DetailedDesign-protocol.md](DetailedDesign-protocol.md) §2（昇降部の WS）を、spec の 2026-11-01 以降の決まりに合わせて広げたもの。
+**状態: 実装済み。**2026-11-05 に fk-system・ss-system が確かめ（§6）、`WP-LIFT-13`・`WP-LIFTUI-03`・`WP-CAM-10` は 2026-11-06、`WP-LIFT-14` は 2026-11-16 にマージした（[ImplementationPlan.md](../ImplementationPlan.md) §6 の行 8）。新しい名前は [-names.md](DetailedDesign-names.md) にある。
+**本文の「今の」「案」は 2026-11-05 に書いた時点の言い方で、どれもこの文書のとおりに実装してある。**
 
 - 口の名前と形は本システムが書き、fk-system・ss-system が確かめる（spec [Spec-module.md](../spec/Spec-module.md) §1。2026-11-05 ユーザー決定）。
 - 入力は spec [Spec-module.md](../spec/Spec-module.md) §1〜§5（複数の上部モジュール・状態を読むだけの接続・目標の高さへの移動・どの上部モジュールが操作しているか・測定機構）と [Spec-safety.md](../spec/Spec-safety.md) §2。
-- 進め方は [ImplementationPlan.md](../ImplementationPlan.md) §6 の行 8。**実装は作業パケットのブリーフに沿って行う**（この文書の名前は [-names.md](DetailedDesign-names.md) にもある）。
 
 ---
 
@@ -49,7 +49,7 @@
 
 - **いまのライブラリ（ESPAsyncWebServer 3.12.1）は、口ごとに既定 8 本**（`DEFAULT_MAX_WS_CLIENTS`）。**`cleanupClients()` は超えたら、いちばん古い接続を閉じる。**いまのファームは `loop` のたびに呼んでいる。
   上部モジュールの口でこれが起きると、**先に繋いでいたカメラモジュールが閉じられ、天井の値が途絶える**（持ち主なら止まる）。
-- 案: `/ws/module` は `LIFT_MODULE_MAX_CONN`（仮 6）本まで。**超えた新しい接続は、その場で閉じる**（古い方を閉じない）。`/ws/ui` は今のまま。
+- そこで `/ws/module` は `LIFT_MODULE_MAX_CONN`（仮 6）本まで。**超えた新しい接続は、その場で閉じる**（古い方を閉じない）。`/ws/ui` は変えていない。
 - 繋ぐ予定は `hve-cam`・`fk`・`ss`・`fk-arm`・`dg`（observe）の 5 本（2026-12-09）。仮の 6 本で足りる。
 - HTTP と合わせた TCP の本数の上限は、実機で確かめる（`WP-MEAS-03` と一緒に）。
 
@@ -93,17 +93,17 @@
 ```
 
 - 距離計を持つ接続（`ceiling_sensor: true`）が、**昇降を命じていない間も** `lift_cmd_period_ms`（カメラモジュールは 100 ms）ごとに送る（spec §2「自分が昇降を命じていない間も送る」）。中身は `hold` に載せる `ceiling` と同じ。
-- **いまのカメラモジュールは、止まっている間は何も送らない**ので、カメラモジュールも直す（§5）。
+- カメラモジュールは 2026-11-06（`WP-CAM-10`）から送っている。
 - 昇降部は、**天井の値の出どころになる接続**ごとに、最後の天井の値（`hold`・`goto`・`ceiling` のどれから来たものでも）と受け取った時刻を持つ。
 - **出どころになるのは、`hello` で `ceiling_sensor: true` を明示し、かつ `role: control` の接続だけ。**`hello` を送っていない・`ceiling_sensor` が欠けた・`observe` の接続の値は、ほかの接続の判定に使わない。`ceiling_sensor: false` の接続が送ってきた `ceiling` は捨てる。
   （§1.1 の「欠けていれば持つとみなす」は、**自分の命令を自分の値で縛る**ための厳しい側の倒し方。ほかの接続の上昇を許す値として貸すときは、逆に**信じない側**に倒す。でないと、名乗っていない接続が `NO_ECHO` を送るだけで、カメラモジュールが繋がっていなくても fk・ss が上がれてしまい、spec #4 より緩くなる）
 
-### 2.4 天井の判定（[DetailedDesign.md](DetailedDesign.md) §3.1 の表を置き換える）
+### 2.4 天井の判定（[DetailedDesign.md](DetailedDesign.md) §3.1 の表の詳細）
 
 | 持ち主 | 使う天井の値 |
 | --- | --- |
 | 距離計を持つ上部モジュール | 自分の `hold`・`goto` に載せた値（今のまま） |
-| **距離計を持たない上部モジュール（fk・ss）** | **距離計を持つ上部モジュール（§2.3 の出どころになる接続だけ）の最新の値**と、受け取ってからの経過を足した古さ。**無い・古い・距離計を持つ上部モジュールが繋がっていないときは止める（`CEILING_STALE`）**（spec #4。2026-11-01 に `H-X11` を改めた決まり。**今の §3.1 の「`ceiling_sensor: false` なら使わない」は、この行で置き換える**） |
+| **距離計を持たない上部モジュール（fk・ss）** | **距離計を持つ上部モジュール（§2.3 の出どころになる接続だけ）の最新の値**と、受け取ってからの経過を足した古さ。**無い・古い・距離計を持つ上部モジュールが繋がっていないときは止める（`CEILING_STALE`）**（spec #4。2026-11-01 に `H-X11` を改めた決まり） |
 | 昇降部の画面・物理ボタン | **設定 `ceiling_standalone`（既定 `true`）が `true` で、出どころ（§2.3）の新しい値があるときだけ、その値を使う**（§2.5。2026-11-06 spec #4c）。それ以外は使わない |
 
 距離計を持つ上部モジュールが 2 台以上のときは未定（spec `H-M5`）。いまはカメラモジュールだけなので、2 台目が名乗ったら**近い方（厳しい側）**を使う案にしておく。
@@ -137,7 +137,7 @@
 
 | フィールド | 値 |
 | --- | --- |
-| `owner` | 今の `ui` / `module` / `button` / `null` に **`arm`** を足す（名前だけ取っておく。アームの制御器とのつなぎ方は spec `H-M7` で、この案の範囲外。案は [-protocol-arm.md](DetailedDesign-protocol-arm.md) §3） |
+| `owner` | `ui` / `module` / `button` / `null` に **`arm`** を足す（アームの制御器。[-protocol-arm.md](DetailedDesign-protocol-arm.md) §3） |
 | **`owner_name`** | `owner` が `module` または `arm` のとき、その接続の `name`（`arm` は 2026-11-17 に足した。[-protocol-arm.md](DetailedDesign-protocol-arm.md) §3）。それ以外は `null` |
 | **`owner_operator`** | `human` / `auto` / `null`。`ui`・`button` は `human`、`module` はその接続の `operator`、`arm` は `auto` |
 | **`homed`** | 原点を取ったか（電源を入れてから一度下端に着いたか）。`height_ok: false` で `homed: true` なら、下端スイッチの誤りなど（spec [Spec-safety.md](../spec/Spec-safety.md) §1.2） |
@@ -145,7 +145,7 @@
 | **`ceiling.standalone`** | `USE` / `SETTING_OFF` / `NO_SOURCE`。単体の操作（昇降部の画面・物理ボタン）で天井を使うか・使わない理由（§2.5。2026-11-06）。**足すだけの変更**なので、fk・ss に確かめ直さなくてよい（読まなければ今のまま） |
 | **`modules`** | 繋がっている接続の一覧（`observe` を含む）。**今の `module`（1 つ）を置き換える** |
 | **`goto`** | 最後の `goto`。`by`（送った接続の `name`）・`press`・`target_mm`・`status`（`MOVING` / `ARRIVED` / `NOT_ARRIVED`）・`reason`（止めた理由。§3.1）。次の `goto` まで残す。起動してから無ければ `null` |
-| **`arm`** | 測定機構（spec §3・§5）。`attached`（アームの制御器と通信できて、付いているとみなしているか）・`link`（いまアームの制御器と通信できているか）・`confirm`（spec #4e で止めていて、昇降部の画面の確認待ちか）・`out`（腕が格納位置にないか）。**名前だけ決め、中身はアームの制御器とのつなぎ方（spec `H-M7`）が決まってから**（案は [-protocol-arm.md](DetailedDesign-protocol-arm.md) §7。2026-11-17）。分からないときは、どれも **`null`**（spec §3。2026-11-05 ユーザー決定。fk-system の頼み）。**2026-11-14 に改めた**（spec [Spec-module.md](../spec/Spec-module.md) §5。ドラムが昇降部から外れ、コネクタが無くなった）: **`drum` は無くす**（コードから消すのは [ImplementationPlan.md](../ImplementationPlan.md) §6 の行 10）。**`attached` はコネクタの検知ではなくなり、`false` は出さない**（昇降部は「付いていない」と判定できない。`true` か `null`）。`confirm` は `null` / `DETACHED` / `ATTACHED` をやめ、確認待ちかどうかだけにする。`out: false` は「格納位置にあると知らされた」ときだけ。fk-system は `null` を「腕の状態が読めない」として機体を動かさない。`attached: false` を「付いていない」と読んで機体を動かす決まりは、fk-system がやめた（2026-11-14 fk-system の決定。使われているときは付いているとみなし、アームの制御器と通信できなければ何も動かさない）。**電源を入れ直す前に覚えていた腕の状態（spec `H-X15`）で止めている間は、`link: false`・`confirm` が確認待ち・`out: null`**（覚えていた値を `out` に出さない。いま知らされた値ではないため） |
+| **`arm`** | 測定機構（spec §3・§5）。`attached`（アームの制御器と通信できて、付いているとみなしているか）・`link`（いまアームの制御器と通信できているか）・`confirm`（spec #4e で止めていて、昇降部の画面の確認待ちか）・`out`（腕が格納位置にないか）。**中身は [-protocol-arm.md](DetailedDesign-protocol-arm.md) §7 が正**（2026-11-17。`WP-LIFT-18` で実装）。分からないときは、どれも **`null`**（spec §3。2026-11-05 ユーザー決定。fk-system の頼み）。**2026-11-14 に改めた**（spec [Spec-module.md](../spec/Spec-module.md) §5。ドラムが昇降部から外れ、コネクタが無くなった）: **`drum` は無くした**（`WP-LIFT-17`）。**`attached` はコネクタの検知ではなくなり、`false` は出さない**（昇降部は「付いていない」と判定できない。`true` か `null`）。`confirm` は `null` / `DETACHED` / `ATTACHED` をやめ、確認待ちかどうかだけにする。`out: false` は「格納位置にあると知らされた」ときだけ。fk-system は `null` を「腕の状態が読めない」として機体を動かさない。`attached: false` を「付いていない」と読んで機体を動かす決まりは、fk-system がやめた（2026-11-14 fk-system の決定。使われているときは付いているとみなし、アームの制御器と通信できなければ何も動かさない）。**電源を入れ直す前に覚えていた腕の状態（spec `H-X15`）で止めている間は、`link: false`・`confirm` が確認待ち・`out: null`**（覚えていた値を `out` に出さない。いま知らされた値ではないため） |
 
 ### 3.1 足す止めた理由（[-names.md](DetailedDesign-names.md) §3 に移した）
 
@@ -179,7 +179,9 @@
 
 **人の割り込みかは `owner_operator` で分かる**（名前の表に頼らなくてよい）。ss が動かしている間かは `owner_name` で分かる。
 
-## 5. 変えると壊れるもの（パケットを切るとき一緒に直す）
+## 5. 変えると壊れるもの（2026-11-05 の洗い出し。すべて直した）
+
+**「いま」の列・行番号は直す前のもの**（2026-11-06〜16 のパケットで直した）。
 
 | 所 | いま | 直すこと |
 | --- | --- | --- |
@@ -205,11 +207,11 @@
 6. 止める・下端まで下げるの使い方（§2.1）。
 7. `role: observe` が要るか（fk は `control` の接続でも `state` を読める。spec §1 にあるので作る）。
 
-## 7. この案で決めないもの
+## 7. ここで決めないもの
 
 | もの | どこで |
 | --- | --- |
-| アームの制御器とのつなぎ方・`arm` の中身 | spec `H-M7`（案は [-protocol-arm.md](DetailedDesign-protocol-arm.md)） |
+| アームの制御器とのつなぎ方・`arm` の中身 | [-protocol-arm.md](DetailedDesign-protocol-arm.md)（2026-11-17 に決定） |
 | 着いたとみなす幅 `LIFT_GOTO_TOL_MM` | spec `H-M6`（実機） |
 | 距離計を持つ上部モジュールが 2 台以上のとき | spec `H-M5` |
 | 繋げる本数の上限 `LIFT_MODULE_MAX_CONN` | 実機（`WP-MEAS-03`） |

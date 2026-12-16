@@ -601,7 +601,7 @@ function statePillSpec(state, stale, ctx) {
  * - 切断（`stale`）→ `em`「カメラモジュールと切断」
  * - 異常（最初に当てはまった 1 つ）→ `ab`（赤は「カメラモジュールと切断」の地だけ。spec §0.1）
  * - 直近の異常（異常が消えてから `recent_fault_ms` の間。ほかに異常が無ければ）→ `past`
- * - 上端の検知なし（`top_detect` が偽。`W-1` の間）→ `blink`（黄で 1 Hz 点滅）
+ * - 上端の検知なし（`top_detect` が偽。上端が未設定のファーム・偽の昇降部）→ `blink`（黄で 1 Hz 点滅）
  */
 /**
  * 下段（`#faultBox`）の組み立て。異常（黄の `ab`・`ab blink`）の頭に三角の注意の SVG を付ける

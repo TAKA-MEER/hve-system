@@ -1,1 +1,1 @@
-"""カメラ部ラズパイの制御アプリ（DetailedDesign.md §4.2）。"""
+"""カメラモジュール（UnitV2）の制御アプリ（DetailedDesign.md §4.2）。"""

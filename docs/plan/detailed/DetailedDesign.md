@@ -5,8 +5,8 @@
 **2026-10-06 初版。**ユーザーから詳細設計を任された。**spec に無い振る舞いは勝手に決めていない**
 ——決める必要があったものは [-open.md](DetailedDesign-open.md) §1 に**提案**として置き、2026-10-06 にすべて採用された。
 
-> **既存コードのコメントにある `docs/plan/detailed/…` への参照は旧版（v1）を指す。**v1 と v2 で同じファイル名を使っているので、
-> コメントのリンクは黙って v2 の別の中身を指す。**パケットで触ったファイルは、コメントの参照を v2 に直す**（[-packets.md](DetailedDesign-packets.md) §0）。
+> **コードのコメントにある `docs/plan/detailed/…` への参照は、この版（v2）を指す**（2026-12-16 に確認）。
+> この文書は 2026-12-16 に実装と突き合わせて直した。値の現在は [-names.md](DetailedDesign-names.md)、省略・バイパス中の安全の項目は [EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md) が正。
 
 ---
 
@@ -36,14 +36,18 @@
   ▼                                          昇降部 ESP32  hve_lift
 カメラモジュール UnitV2                         ├ MD10C → パワーウィンドウモータ
   hve_camera（Python 3.8）──WS :80/ws/module──→ ├ 下端: リミットスイッチ
-  hve_video （Python 3.8・別プロセス）             └ 高さ: エンコーダ E6A2-CW3C（PCNT。W-1 の間は表示だけ）
-  │ UART /dev/ttyS1（Grove）
+  hve_video （Python 3.8・別プロセス）             ├ 高さ・速さ・上端: エンコーダ E6A2-CW3C（PCNT）
+  │ UART /dev/ttyS1（Grove）                     └ 点検用の物理ボタン
   ▼
 Arduino UNO  hve_cam_io
   ├ ヨー: 28BYJ-48（ULN2003）
   ├ ピッチ: MG996R
-  └ 天井: SRF02（I2C）
+  ├ 天井: SRF02（I2C）
+  └ ヨーの原点: 白線センサ（A0）
 ```
+
+ほかのシステムも同じ口に繋ぐ。fk-system・ss-system・dg-system（読むだけ）・アームの制御器は昇降部の `/ws/module`（[-protocol-modules.md](DetailedDesign-protocol-modules.md)・[-protocol-arm.md](DetailedDesign-protocol-arm.md)）、
+ss-system・dg-system はカメラモジュールの `/ws/module` と静止画・映像（[-protocol-ss.md](DetailedDesign-protocol-ss.md)）。th-system へは、昇降部が警告の音の頼みを UDP で送るだけ（[-warn.md](DetailedDesign-warn.md)）。
 
 | 部分 | 何で作るか | 理由 |
 | --- | --- | --- |
@@ -54,7 +58,7 @@ Arduino UNO  hve_cam_io
 | カメラモジュールのアプリ | 旧版の `camera/hve_camera`（`aiohttp`）を **Python 3.8 へ移し**、ラズパイの GPIO の層を **Arduino との UART の層**に置き換える | 制御・画面・設定 API・偽物のモードを使い回す |
 | 映像 | 旧版の `camera/hve_video` を UnitV2 へ移す。**カメラの 720p の MJPEG を `v4l2-ctl` で受け、480p に作り直して配信**。静止画はカメラの JPEG をそのまま返す（spec `H-V10`・`H-U9`。§4.4） | 中央を切り出すデジタルズームをそのまま使える。OpenCV 3.4.9 では MJPEG を選べず、`ffmpeg` は OOM を起こす（[-hardware.md](DetailedDesign-hardware.md) §2.1.1） |
 | Arduino ファーム | PlatformIO ＋ Arduino（`atmelavr`・`uno`）。`io_core`（純ロジック）とホスト試験 | 昇降部と同じ作り方。ステッピングの刻みを Python から外せる |
-| 画面（カメラモジュール） | 旧版の `camera/web` を直す | spec「旧版とほぼ同じ」 |
+| 画面（カメラモジュール） | 素の HTML ＋ JavaScript（`camera/web`。旧版から作り、2026-12-05 に th-system の画面に合わせた。[-ui-th.md](DetailedDesign-ui-th.md)） | 外部の CDN を読まない（`DD-5`） |
 
 ## 3. 安全の取り決めを通信に落とす（最重要）
 
@@ -62,14 +66,14 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §2・[Spec-module.md](../spec/Spe
 
 ### 3.1 命令の出どころは「接続」で決める
 
-**下の表の「`ceiling_sensor: false` なら天井を使わない」は、spec の 2026-11-01 の決まり（`H-X11` を改めた）と食い違っている。**距離計を持たない上部モジュール（fk-system・ss-system）の上昇は、距離計を持つ上部モジュールの値で判定する。[-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.4 の案（2026-11-05。fk-system・ss-system が確かめ済み。作業パケットは `WP-LIFT-13` ほか）で置き換える。
+**どの値を使うかの細かい決まりは [-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.3〜§2.5 が正。**下は要約（2026-11-06 に置き換えた。`WP-LIFT-13`・`WP-LIFT-15`）。
 
 | 接続 | 出どころ | 天井の距離 |
 | --- | --- | --- |
-| `/ws/ui` | 昇降部の画面（単体での操作） | **使わない**（spec #4c） |
-| `/ws/module`、`hello` で `ceiling_sensor: false` を送ってきた | 距離計を持たない上部モジュール | **使わない**（spec `H-X11`） |
-| `/ws/module`、`hello` で `ceiling_sensor: true` を送ってきた、**または `hello` をまだ受けていない・読めない** | 距離計を持つ上部モジュール | **使う**（spec #3〜#4） |
-| （接続ではない）`ConnKind::BUTTON` | 昇降部の点検用の物理ボタン（2026-10-29。§4.1.3） | **使わない**（spec #4c） |
+| `/ws/module`、`hello` で `ceiling_sensor: true` を送ってきた、**または `hello` をまだ受けていない・読めない** | 距離計を持つ上部モジュール | **自分が命令に載せた値を使う**（spec #3〜#4） |
+| `/ws/module`、`hello` で `ceiling_sensor: false` を送ってきた（fk-system・ss-system）・`role: arm` | 距離計を持たない上部モジュール・アームの制御器 | **距離計を持つ上部モジュールの最新の値を使う。無い・古いときは止める**（spec `H-X11`・#4） |
+| `/ws/ui` | 昇降部の画面（単体での操作） | **設定 `ceiling_standalone`（既定は入）が入っていて、新しい値があるときだけ使う。**無い・古いときは使わずに許す（spec #4c） |
+| （接続ではない）`ConnKind::BUTTON` | 昇降部の点検用の物理ボタン（2026-10-29。§4.1.3） | 同上（spec #4c） |
 
 - **口はコードの定数**（`LIFT_WS_UI_PATH`・`LIFT_WS_MODULE_PATH`。カメラモジュール側も `LIFT_WS_MODULE_PATH` と同じ値の定数）。**設定で変えられるようにしない**（書き間違えて `/ws/ui` に繋ぐと、天井を見ないまま昇降できてしまう）。
 - **昇降部は `/ws/ui` で `hello` を受けたら、その接続を閉じる。**上部モジュールが誤って画面の口に繋いだら、黙って動かずに大きく失敗させる。
@@ -82,12 +86,12 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §2・[Spec-module.md](../spec/Spe
 
 1. 上部モジュールは、昇降の命令（`hold`）を送る**その瞬間に**、最後の天井の読み値と**その古さ**（`age_ms`）を命令に載せる
 2. 昇降部は、受け取った `age_ms` に**受け取ってからの経過時間を足した古さ**で判定する（`ceiling_check`。[-names.md](DetailedDesign-names.md) §1）
-3. 閾値（`CEILING_MARGIN_MM`）と古さの上限（`CEILING_STALE_MS`）は**昇降部が持つ**（spec `H-M4`）
+3. 閾値（設定 `ceiling_margin_mm`。既定 `CEILING_MARGIN_MM_DEFAULT` 500）と古さの上限（`CEILING_STALE_MS`）は**昇降部が持つ**（spec `H-M4`）。**止まっている間も、カメラモジュールは `ceiling` を送り続ける**（ほかの接続の判定に使うため。[-protocol-modules.md](DetailedDesign-protocol-modules.md) §2.3）
 4. 天井の状態は**汎用の 4 状態**で送る（`DD-6`）:
 
 | 状態 | 意味 | 昇降部の判定（距離計を持つ接続からの上昇） |
 | --- | --- | --- |
-| `MEASURED` | 測れた（`mm` 付き） | `mm ≦ CEILING_MARGIN_MM` なら止める（`CEILING_NEAR`）。それ以外は許す |
+| `MEASURED` | 測れた（`mm` 付き） | `mm ≦ ceiling_margin_mm`（設定）なら止める（`CEILING_NEAR`）。それ以外は許す |
 | `TOO_NEAR` | 近すぎて測れない | 止める（`CEILING_NEAR`。spec #3a） |
 | `NO_ECHO` | 反射が返らない（遠い） | **許す**。状態に `OUT_OF_RANGE` を出す（spec #3b） |
 | `READ_ERROR` | 距離計が読めない | 止める（`CEILING_STALE`。spec #4） |
@@ -104,7 +108,7 @@ spec [Spec-safety.md](../spec/Spec-safety.md) §2・[Spec-module.md](../spec/Spe
 | 受け取ったもの | 振る舞い |
 | --- | --- |
 | `hold`（その接続で**新しい** `press`） | **持ち主をこの接続・この `press` に替える**（最後の操作が勝つ） |
-| `hold`（持ち主と同じ接続・同じ `press`） | 押し続け。方向・デューティ・天井の値を更新し、受け取った時刻を更新する |
+| `hold`（持ち主と同じ接続・同じ `press`） | 押し続け。方向・速さ・天井の値を更新し、受け取った時刻を更新する |
 | `hold`（持ち主でない接続の、古い `press`） | **無視する**（取って代わられた側が押し続けているだけ） |
 | `hold`（**持ち主が空のとき**の、その接続で前に見た `press` 以下のもの） | **無視する。**止まったあと（離した・途絶えた・接続が閉じた）は、**より新しい `press` でなければ持ち主になれない**（UnitV2 が固まって溜まった `hold` が、再開後に遅れて届いても動き出さない） |
 | `release`（持ち主から） | 止める（`CMD_STOP`）。持ち主を空にする |
@@ -143,7 +147,7 @@ UnitV2 が一時的に固まると、Arduino の天井の行が受信バッフ�
 | `ceiling_check()` | 純関数。天井の値・古さ・閾値・その接続が距離計を持つか → `(ok, 理由)`（§3.2） | ○ |
 | `LiftArbiter` | 操作の持ち主（§3.3）。接続 ID・`press`・受け取った時刻を持つ | ○ |
 | `LiftController` | 受け付け・持ち主・ウォッチドッグ・`lift_decide()` の結果を**モータに効かせる**。ハードウェアは `hal.h` の抽象を通す | ○（偽 HAL） |
-| `lift_settings` | 昇降の設定の検証（速度は下限 ≦ 初期値 ≦ 上限・0〜`LIFT_SPEED_ABS_MAX_MM_S`、モータへの出力の上限 `motor_max_pct` は `LIFT_MOTOR_MAX_PCT_MIN`〜`LIFT_DUTY_ABS_MAX_PCT`）と JSON | ○ |
+| `lift_settings` | 昇降の設定の検証（速度は下限 ≦ 初期値 ≦ 上限・0〜`LIFT_SPEED_ABS_MAX_MM_S`、モータへの出力の上限 `motor_max_pct` は `LIFT_MOTOR_MAX_PCT_MIN`〜`LIFT_DUTY_ABS_MAX_PCT`、`ceiling_standalone`・`ceiling_margin_mm`・`camera_base_mm`）と JSON | ○ |
 | `cmd_codec` | JSON ⇔ 構造体。読めない `hold` は捨てる（持ち主の `hold` が途絶えれば止まる）。読めない `hello` は「距離計を持つ」 | ○ |
 | `EncoderHeight` | 純関数に近い小さな状態。エンコーダの数と下端スイッチ → 高さ・読めるか（§4.1.1） | ○ |
 | `SpeedLoop` | 速さのフィードバック（PI）。目標 mm/s・測った mm/s・経過時間 → デューティ（§4.1.2） | ○ |
@@ -157,19 +161,16 @@ UnitV2 が一時的に固まると、Arduino の天井の行が受信バッフ�
 | 0 | ★測定機構の #4e が立っている（腕が格納位置にない・分からないと最後に知った状態でアームの制御器と通信できない。起動したとき覚えていた場合も。[-protocol-arm.md](DetailedDesign-protocol-arm.md) §5・§8。2026-11-17） | **停止。持ち主・向きに関わらず**（下降・原点の前の下降・物理ボタンも） | ★`ARM_LINK`（spec #4e。`WP-LIFT-18`） |
 | 1 | 持ち主がいない（命令を受けていない・離した・途絶えた・接続が閉じた） | 停止 | `CMD_STOP` ／ `CMD_TIMEOUT` ／ ★`OWNER_GONE` |
 | 2 | 持ち主の命令が `stop` | 停止 | `CMD_STOP` |
-| 3 | 上昇 かつ ★`ceiling_check()` が `ok` でない（距離計を持つ接続のときだけ判定。§3.1） | 停止 | ★`CEILING_NEAR` ／ `CEILING_STALE` |
-| 4 | ★上昇 かつ 高さが読めない・古い | **`W-1` の間は判定しない**（`LIFT_TOP_DETECT_ENABLED` が偽） | `HEIGHT_UNKNOWN` |
-| 6 | ★上昇 かつ 上端の閾値が設定済み かつ 高さ ≧ 閾値 | **`W-1` の間は判定しない** | `TOP` |
+| 3 | 上昇 かつ ★`ceiling_check()` が `ok` でない（どの値で判定するか・判定しないかは §3.1） | 停止 | ★`CEILING_NEAR` ／ `CEILING_STALE` |
+| 4 | ★上昇 かつ 高さが読めない・古い | 停止 | `HEIGHT_UNKNOWN` |
+| 6 | ★上昇 かつ 上端の閾値が設定済み かつ 高さ ≧ 閾値（`LIFT_TOP_MM`。いまは 845 mm） | 停止 | `TOP` |
 | 7 | 下降 かつ 下端スイッチが押されている | 停止 | `BOTTOM` |
 | 8 | ★同じ方向へ連続して回した間に、**目標の速さで進んだとみなした距離**が全行程（`LIFT_TOP_MM`。未設定の -1 なら `LIFT_STROKE_FALLBACK_MM`）の `LIFT_MAX_RUN_PCT` % を超えた（2026-10-29。下の「連続駆動の上限」） | 停止 | `MAX_RUN`（spec #4b） |
 | 8a | ★同じ方向の命令が続く間に、モータへ出力しているのに `LIFT_STALL_MS` の間エンコーダが進行方向へ `LIFT_STALL_MIN_COUNTS` 未満しか進まない（**逆向きに進んだ場合も**） | 停止。数え方は #8 と同じく、命令が `stop` になるか向きが替わるまで続ける（反対方向へは動かせる） | ★`ENCODER_STALL`（spec #4d） |
 | 9 | それ以外 | 指令どおりの向き。**速さ `speed`（mm/s）を `0`〜`LIFT_SPEED_ABS_MAX_MM_S` に丸め、`SpeedLoop` がデューティ（`0`〜設定の `motor_max_pct`）に直す**（§4.1.2） | `NONE` |
 
-**`W-1`（上端の検知の一時無効）**: 判定 #4・#6 は**消さずに** `LIFT_TOP_DETECT_ENABLED`（`false`）で外す。
-その場所に `WAIVER(demo): W-1 上端の検知を一時無効` を置く（[EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md)）。
-`state` の `top_detect` は `false` を返し、両方の画面が「上端の検知: 一時無効」を常に出す。**高さは測って `state` に載せ続ける。**
-**エンコーダで高さを測る実装（`WP-LIFT-05`）と実機での確認が済んだら、`WP-LIFT-07` で `LIFT_TOP_DETECT_ENABLED` を `true` にして `W-1` を閉じる**（spec [Spec-safety.md](../spec/Spec-safety.md) §1.1）。
-判定 #4・#6 の中身は変えない（高さの出どころが替わるだけ）。
+判定 #4・#6 は 2026-10-06〜10-28 のあいだ特例 `W-1` で外していた（クローズ済み。[EXCEPTION-LEDGER.md](../EXCEPTION-LEDGER.md)）。**いまは常に判定する。**
+`state.top_detect` は、`LIFT_TOP_MM` が設定されていれば（-1 でなければ）真。偽のときだけ、両方の画面が「上端の検知なし」を出す。
 
 #### 4.1.1 エンコーダの高さ（`EncoderHeight`。spec [Spec-safety.md](../spec/Spec-safety.md) §1.2）
 
@@ -228,37 +229,43 @@ UnitV2 が一時的に固まると、Arduino の天井の行が受信バッフ�
 | 起動時 | **両方が HIGH（離れている）と一度読めるまでは、何を読んでも止まり**（起動したときに入っていた・固着した） |
 | `press` | 止まりから動きへ替わるたびに 1 つ増やす（`hold` の `press` と同じ役割） |
 | `LiftController` への渡し方 | 純関数 **`button_step`**（`ButtonInput`・`LiftController`・2 本の電圧・`LiftSettings`・時刻を受け取る）が、動いている間は**毎回** `on_hold(LIFT_BUTTON_CONN_ID, …)`（速さは設定の上昇・下降の `init_mm_s`・天井の値は `MISSING`）を、止まりに替わった回に `on_release` を呼ぶ。**`main.cpp` の `loop()` はピンを読んでこれを呼ぶだけ**（呼び出し側の判断を native で縛るため） |
-| 接続 | `ConnKind::BUTTON`・接続番号 **`LIFT_BUTTON_CONN_ID`**（-1。WS の接続番号と重ならない）。**距離計を持たない**（天井を使わない。spec #4c）。閉じることは無い |
+| 接続 | `ConnKind::BUTTON`・接続番号 **`LIFT_BUTTON_CONN_ID`**（-1。WS の接続番号と重ならない）。**距離計を持たない**（天井の扱いは昇降部の画面と同じ。§3.1・spec #4c）。閉じることは無い |
 | 持ち主の規則 | §3.3 の★の 2 行。`loop` が `LIFT_CMD_TIMEOUT_MS` より長く詰まったら `CMD_TIMEOUT` で止まり、同じ `press` では動き直さない（押し直す。止まる側） |
 | `state` | 持ち主が物理ボタンなら `owner` は **`button`**（[-protocol.md](DetailedDesign-protocol.md) §2.2） |
 | 画面 | 昇降部の画面・カメラモジュールの画面とも、`owner` が `button` の間は「物理ボタンで操作中（遠隔からは動かせません）」を出す。持ち主の表示は「物理ボタン（点検）」 |
 
 ### 4.2 昇降部の画面（`firmware/lift/web/`）
 
-spec [Spec-ui.md](../spec/Spec-ui.md) §0.2。**カメラモジュールの画面から映像・ヨー・ピッチ・ズームを除いたもの**。
+spec [Spec-ui.md](../spec/Spec-ui.md) §0.2。**カメラモジュールの画面から映像・ヨー・ピッチ・ズームを除いたもの**。見た目と並びは [-ui-th.md](DetailedDesign-ui-th.md)（2026-12-05 から）。
 
 | 持つもの | 中身 |
 | --- | --- |
 | 上昇・下降のボタン | 押している間 `ui_hold_period_ms` ごとに `hold`、離したら `release`（[-protocol.md](DetailedDesign-protocol.md) §2.1） |
 | 速度スライダー（上昇・下降） | 範囲と初期値は `GET /api/settings` |
-| 表示 | 高さ・下端・「上端の検知: 一時無効」・天井の扱い・停止理由・**いまの持ち主**（この画面／上部モジュール）・接続している画面の数と上部モジュールの有無・仮値で動作中 |
-| 設定画面 | 上昇・下降の速度の下限・上限・初期値と、モータへの出力の上限 [%]（「モータの定格電圧 ÷ 電源電圧。12 V のモータを 24 V で回すなら 50」と添える）（オーバーレイ） |
+| 目標の高さへ・下端へ | `goto` ／ 下降の `hold` を、着くまで送り続ける（spec §1.7） |
+| 表示 | 高さ（床から）・下端からの位置・下端・天井の扱い・停止理由・**いまの持ち主**・上部モジュールと測定機構の状態・警告の音が鳴らないこと。異常のときだけヘッダの下段に文を出す。接続している画面の数・仮値は設定の「端末と接続」 |
+| 設定画面 | 上昇・下降の速度の下限・上限・初期値、モータへの出力の上限 [%]（「モータの定格電圧 ÷ 電源電圧。12 V のモータを 24 V で回すなら 50」と添える）、単体の操作でも天井で止めるか・天井の閾値、下端でのカメラの高さ（1 つの画面。重ねる窓ではない） |
+| 測定機構の確認ダイアログ | [-protocol-arm.md](DetailedDesign-protocol-arm.md) §7 |
 
 spec §0.1（スクロールさせない）を守る。検査は旧版の `check_noscroll` の方式を使う（[-packets.md](DetailedDesign-packets.md) `WP-LIFTUI-01`）。
 **ESP32 無しで画面を作れるように、偽の昇降部 `tools/fake_lift_server.py` が同じ口（画面・`/ws/ui`・`/ws/module`・設定 API）を出す。**
 
 ### 4.3 カメラモジュールのアプリ（`camera/hve_camera/`）
 
-旧版の層をそのまま使い、次だけ変える。
+旧版の層を土台に、次のように変えた。
 
 | 層 | v2 での中身 | ホストで試験 |
 | --- | --- | --- |
 | `ceiling.py` | **許可の計算をやめる**（昇降部が決める）。SRF02 の生の値を汎用の 4 状態に直す `classify_srf02()` と、古さを測る | ○ |
 | `uno_link.py`（新） | Arduino との行の組み立て・読み取り（`encode_io_cmd`・`parse_io_line`）と `UnoClock`（§3.5） | ○ |
 | `hw/uno_hw.py`（新） | `/dev/ttyS1` を開き、`io_cmd_period_ms` ごとに指令を送り、読むたびに全部読み出す。**旧版の `hw/rpi_hw.py` を置き換える** | ×（`uno_link.py` で試験） |
-| `axes.py` | 旧版のまま（ピッチは角度を積分して可動範囲で止める・ヨーは角度を持たない）。可動範囲は `MG996R` 向けに見直す（[-names.md](DetailedDesign-names.md) §5） | ○ |
+| `axes.py` | ピッチは角度を積分して可動範囲で止める。ヨーは速さを半ステップの数に直すだけ（向きは UNO が数えた量から `control.py`・`yaw_home.py` が求める）。可動範囲は [-names.md](DetailedDesign-names.md) §5 | ○ |
+| `pitch_backlash.py` | ピッチの遊びの片寄せ（§4.3.1） | ○ |
+| `yaw_home.py`・`view_reset.py` | ヨーの原点取り・視点リセット（[-yaw-home.md](DetailedDesign-yaw-home.md)・[-ui-th.md](DetailedDesign-ui-th.md)） | ○ |
+| `aim.py`・`module_port.py` | ss-system の口（角度を指示する `aim`・`/ws/module`。[-protocol-ss.md](DetailedDesign-protocol-ss.md)） | ○ |
+| `power.py`・`hw/power_hw.py` | 外し忘れの省電力・電源を切る（[-power.md](DetailedDesign-power.md)） | `power.py` は ○ |
 | `lift_link.py` | `/ws/module` へ繋ぐ。繋いだら `hello`。昇降を動かしている間だけ `hold`、離したら `release`（§3.3）。昇降部の名前の解決（§4.6） | ○（偽の昇降部） |
-| `control.py` | 旧版のまま＋ `press` の採番・天井の値を `hold` に載せる | ○ |
+| `control.py` | 操作の受け付け・途絶の停止・`press` の採番・天井の値を `hold` に載せる・上の各部を周期で回す | ○ |
 | `settings.py` ／ `app.py` | **ピッチ・ヨーはここで保存、昇降は昇降部へ中継**（[-protocol.md](DetailedDesign-protocol.md) §4） | ○ |
 | `hw/fake_*` | 偽物のモード。**偽の昇降部は v2 の取り決め（§3）を話す** | — |
 
@@ -291,7 +298,7 @@ spec §0.1（スクロールさせない）を守る。検査は旧版の `check
 | **配り方**（`WP-VIDEO-03`。2026-10-19） | **作り直しは 1 か所で行い、全接続に同じ JPEG を配る。**`video_fps` ごとに 1 回だけ作り直し、接続が 0 本のあいだは作り直さない。各接続には、前の 1 枚を送り終えていれば最新の 1 枚を送り、送っている途中なら飛ばす（古い 1 枚を順に溜めない） | 接続ごとに作り直すと、画面の数だけ CPU を使い、「どの 1 枚まで取ったか」を共有するので 1 枚を取り合う（画面の状態確認の接続が本物の映像の 1 枚を奪っていた。[-hardware.md](DetailedDesign-hardware.md) §2.1.1） |
 | **送れない接続を切る**（`WP-VIDEO-03`） | 1 枚の書き込みが `video_send_timeout_ms` を超えたら、その接続を**捨てて**（送り残しを待たずに）閉じる | 受け取らなくなった端末（画面を消した・電波が切れた）の接続を、いつまでも 1 枚分のバッファごと抱えていた。60 本溜まって 4.35 fps・空きメモリ 20 MB まで落ちた（同上） |
 | 細かさが保たれる倍率 | 720 ÷ 480 ＝ **1.5 倍まで**。それより上は拡大するほど粗くなる（`zoom_max` 4 は変えない） | spec [Spec-ui.md](../spec/Spec-ui.md) §1.5 |
-| 帯域の見込み | 480p の 1 枚は品質 60 で 26〜38 KB（絵柄による）。品質 80 で その 1.5 倍前後 → **10 fps で 3〜5 Mbps、`th-rpi-ap` の電波は 2 倍使う**（UnitV2 → AP → 端末）。実効 約 30 Mbps（th-system の実測）の 2〜3 割 | 品質 80 の 1 枚の大きさは 1 つの絵でしか測っていない。**上限は `WP-MEAS-03` で決める**（spec `H-A8`） |
+| 帯域の見込み | 480p の 1 枚は**いまの品質 60** で 26〜38 KB（絵柄による）→ **10 fps で約 2〜3 Mbps、`th-rpi-ap` の電波は 2 倍使う**（UnitV2 → AP → 端末）。品質 80 にすると 1.5 倍前後（3〜5 Mbps）。**UnitV2 の無線は実測で約 6 Mbps しか出ず、映像 2 本で詰まった**（2026-12-12。見る端末を増やすときは §4.9 の中継を使う） | 品質 80 の 1 枚の大きさは 1 つの絵でしか測っていない。**上限は `WP-MEAS-03` で決める**（spec `H-A8`） |
 | **静止画**（spec `H-U9`） | **`GET :8080/snapshot` が、最後に受けたカメラの JPEG（1280×720）をそのまま返す。**作り直さない・切り出さない。まだ 1 枚も無ければ 503。外の端末から受ける（`/zoom` と違う） | 1 枚 約 160 KB。押したときだけなので帯域にほぼ効かない |
 | 高画質の映像（spec `H-V11`） | **作らない。**作るときは、`MjpegPipeSource` の 1 枚をそのまま `/stream` に流す切り替えを足せばよい（展開も作り直しも要らない。CPU は約 0.2 コア） | 720p 10 fps で 12.6 Mbps（電波は 2 倍） |
 
@@ -314,6 +321,7 @@ MJPEG の `<img>` は配信が止まっても `error` が来ず最後の 1 枚�
 | 層 | 中身 | ホストで試験 |
 | --- | --- | --- |
 | `io_codec` | 行の読み取り（`M`）・組み立て（`C`・`B`）。**読めない行は捨てる**（指令が途絶えれば止まる） | ○ |
+| `YawLine` | 白線センサの値 → 白かどうか（しきい値 2 つのヒステリシス）と、白線の端を通った歩数（[-yaw-home.md](DetailedDesign-yaw-home.md)） | ○ |
 | `IoController` | 指令の受付・`IO_CMD_TIMEOUT_MS` のウォッチドッグ・ピッチの角度を `PITCH_MIN_DEG`〜`PITCH_MAX_DEG` に丸める（**UnitV2 側の可動範囲とは別の、2 つ目の守り**）・ヨーの速さを上限で丸める。ハードウェアは `io_hal.h` の抽象を通す | ○（偽 HAL） |
 | `StepRate` | 一定周期の割り込みで、半ステップの速さ（1 秒あたり）を刻みに直す（位相の足し算） | ○ |
 | `hal_uno` ／ `main.cpp` | Timer2 の割り込みで 28BYJ-48 を刻む・Timer1 のハードウェア PWM で MG996R・`Wire` で SRF02（**時間切れ付き**）・AVR のウォッチドッグ | × |
@@ -336,8 +344,8 @@ MJPEG の `<img>` は配信が止まっても `error` が来ず最後の 1 枚�
 
 | 環境 | 用途 | 作り方 |
 | --- | --- | --- |
-| `.venv/`（Python 3.10・旧版から） | 旧版のコードの試験・`tools/` | 旧版のまま |
-| **`.venv38/`（Python 3.8・新）** | **カメラモジュールのアプリの試験**（`DD-7`） | `uv`（単体のバイナリ）で CPython 3.8 を入れて作る。**依存は UnitV2 の OS の版に揃える**（`aiohttp` 3.6.2・`pyserial` 3.4・numpy 1.16.4・OpenCV 3.4 系。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。手順は `WP-BASE-02` で `CLAUDE.md` に書く |
+| `.venv/`（Python 3.10） | `tools/` の試験 | `CLAUDE.md`「ビルドとテスト」 |
+| **`.venv38/`（Python 3.8）** | **カメラモジュールのアプリの試験**（`DD-7`） | `uv`（単体のバイナリ）で CPython 3.8 を入れて作る。**依存は UnitV2 の OS の版に揃える**（`aiohttp` 3.6.2・`pyserial` 3.4・numpy 1.16.4・OpenCV 3.4 系。[-hardware.md](DetailedDesign-hardware.md) §2.1.1）。手順は `CLAUDE.md`「ビルドとテスト」 |
 | `pio test -e native` | 昇降部・Arduino の純ロジック | 旧版と同じ |
 | node | 両方の画面の純関数・スクロールの検査 | 旧版と同じ |
 
@@ -383,6 +391,7 @@ fk-system は、自律測定の一連を実機なしで確かめるシミュレ�
 ## 5. 段階と作業パケット
 
 **各段階の終わりに必ず「動くもの」が残る。**一覧・受け入れ条件は [-packets.md](DetailedDesign-packets.md)。
+下は最初に組んだ段階 0〜4。**段階 5 以降（エンコーダ・省電力・上部モジュールの複数対応・ss の口・原点取り・画面の作り直しなど）と進み具合は [ImplementationPlan.md](../ImplementationPlan.md) §6 が正。**
 
 | 段階 | 残るもの | パケット |
 | --- | --- | --- |
@@ -398,6 +407,14 @@ fk-system は、自律測定の一連を実機なしで確かめるシミュレ�
 | --- | --- |
 | [-names.md](DetailedDesign-names.md) | 名前辞書・仮値の一覧 |
 | [-protocol.md](DetailedDesign-protocol.md) | 通信（ブラウザ ⇔ 昇降部・カメラモジュール ⇔ 昇降部・UnitV2 ⇔ Arduino）・設定 API |
-| [-hardware.md](DetailedDesign-hardware.md) | 機器・ピン（**多くが仮**）・電源・UnitV2 で確かめること |
+| [-protocol-modules.md](DetailedDesign-protocol-modules.md) | 昇降部と上部モジュール（複数）の取り決め。名乗り・`goto`・天井・`state` |
+| [-protocol-arm.md](DetailedDesign-protocol-arm.md) | 昇降部とアームの制御器の取り決め |
+| [-protocol-ss.md](DetailedDesign-protocol-ss.md) | カメラモジュールと ss-system の取り決め |
+| [-power.md](DetailedDesign-power.md) | 外し忘れの省電力・電源を切る |
+| [-yaw-home.md](DetailedDesign-yaw-home.md) | ヨーの原点取り（白線のセンサ） |
+| [-ui-th.md](DetailedDesign-ui-th.md) | 両方の画面を th-system に合わせた作り・視点リセット・スティック |
+| [-ota.md](DetailedDesign-ota.md) | 昇降部のファームの無線更新 |
+| [-warn.md](DetailedDesign-warn.md) | 警告の音（th-system のラズパイへの頼み） |
+| [-hardware.md](DetailedDesign-hardware.md) | 機器・ピン・電源・UnitV2 で確かめたこと |
 | [-packets.md](DetailedDesign-packets.md) | 作業パケットと受け入れ条件 |
-| [-open.md](DetailedDesign-open.md) | **ユーザー判断待ちの提案**・未確定・申し送り |
+| [-open.md](DetailedDesign-open.md) | 提案（2026-10-06 にすべて採用）・未確定・申し送り |

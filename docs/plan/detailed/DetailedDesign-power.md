@@ -31,9 +31,9 @@ spec [Spec-power.md](../spec/Spec-power.md) を実装できる形に落とした
 
 | 入口 | 置き場 |
 | --- | --- |
-| 画面の WS の `hold`・`release`・`zoom`・**`touch`**（新。静止画のボタンで送る。静止画は `hve_video` へ直接取りに行くので、`hve_camera` に知らせるため） | `app.py` の `_on_message` |
-| `PUT /api/settings` | `app.py` |
-| **ss-system の口**（ヨー・ピッチの操作・静止画の要求。行 8a でこれから書く） | **その口の案に「`touch()` を呼ぶ」を書く。静止画の要求も `hve_camera` を通すか、`hve_camera` に知らせる形にする** |
+| 画面の WS の `hold`・`release`・`zoom`・`lift_goto`・`look`・`release_look`・`view_reset`・`yaw_rehome`・**`touch`**（静止画のボタンで送る。静止画は `hve_video` へ直接取りに行くので、`hve_camera` に知らせるため） | `app.py` の `_on_message` |
+| `PUT /api/settings`・`PUT /api/yaw_line` | `app.py` |
+| **ss-system の口**（`aim`・`GET /api/snapshot`。[-protocol-ss.md](DetailedDesign-protocol-ss.md)） | `module_port.py`・`app.py`（静止画の要求も `hve_camera` を通す） |
 | `step()` で `lift_moving` が真 | `IdlePower` の中（最後の操作の時刻を進める） |
 
 **状態と移り変わり**（`idle` ＝ 最後の操作からの時間）:
@@ -75,7 +75,7 @@ spec [Spec-power.md](../spec/Spec-power.md) を実装できる形に落とした
 
 | 口 | 中身 |
 | --- | --- |
-| `POST /capture`（127.0.0.1 だけ。`/zoom` と同じ扱い） | 本文 `{"on": true|false}`。`false` で取り込みの子プロセス（`v4l2-ctl`）を止め、**最後の 1 枚を捨てる**。`true` で起こす。同じ値を何度受けてもよい |
+| `POST /capture`（127.0.0.1 だけ。`/zoom` と同じ扱い） | 本文 `{"on": true\|false}`。`false` で取り込みの子プロセス（`v4l2-ctl`）を止め、**最後の 1 枚を捨てる**。`true` で起こす。同じ値を何度受けてもよい |
 | `GET /snapshot`（取り込みを止めている間） | **古い 1 枚を返さない。**取り込みを起こし、新しい 1 枚が来るまで最大 `snapshot_wake_wait_ms` 待って返す。来なければ `503`。起こしたままにはしない（`hve_camera` が次に送る `/capture` に従う） |
 | `/stream`（止めている間） | 接続は保つ。1 枚も送らない |
 

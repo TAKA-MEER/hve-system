@@ -33,4 +33,4 @@ tar c --format=ustar \
 echo "== OS の変更とアプリの起動（root） =="
 echo "$PASS" | $SSH 'sudo -S sh /home/m5stack/hve/camera/deploy/apply_os.sh'
 
-echo "== 配備した。確認の手順は docs/使い方.md の v2 の節 =="
+echo "== 配備した。確認の手順は docs/使い方.md の V2-3 =="

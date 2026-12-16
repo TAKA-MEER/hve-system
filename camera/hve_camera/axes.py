@@ -1,6 +1,6 @@
 """ピッチとヨーの計算。
 
-- **ピッチ**（SG90）: 目標角を deg/s で積分し、`pitch_min_deg`〜`pitch_max_deg` で止める。
+- **ピッチ**（MG996R）: 目標角を deg/s で積分し、`pitch_min_deg`〜`pitch_max_deg` で止める。
   端に着いたら理由 `AXIS_LIMIT`（names §3）。
 - **ヨー**（28BYJ-48）: **角度を持たない。**deg/s と向きから、1 秒あたりの半ステップ数
   （`yaw_steps_per_rev` を使う）と回転方向を返すだけ。**範囲の制限はしない**

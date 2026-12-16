@@ -1,7 +1,8 @@
-# 通信 — 昇降部とアームの制御器の取り決め（案。spec `H-M7`）
+# 通信 — 昇降部とアームの制御器の取り決め（spec `H-M7`）
 
 [ImplementationPlan.md](../ImplementationPlan.md) §6 の行 10。spec [Spec-module.md](../spec/Spec-module.md) §5（昇降部とアームの制御器のあいだの通信の取り決めは本システムが書き、fk-system が確かめる）・[Spec-safety.md](../spec/Spec-safety.md) §2 #4e・[Spec-ui.md](../spec/Spec-ui.md) §0.2（確認ダイアログ）・§1.6。
-**状態: 2026-11-17 に案を書いた。輸送路は同日にユーザーが決めた（`th-rpi-ap` を通す。spec [Spec-module.md](../spec/Spec-module.md) §6 `H-M7`）。同日に fk-system が確かめた（fk `af4db1a`。指摘 2 点を直した。§9）。作業パケットは段階 11（[-packets.md](DetailedDesign-packets.md)）。実装はまだ。**
+**状態: 2026-11-17 に案を書いた。輸送路は同日にユーザーが決めた（`th-rpi-ap` を通す。spec [Spec-module.md](../spec/Spec-module.md) §6 `H-M7`）。同日に fk-system が確かめた（fk `af4db1a`。指摘 2 点を直した。§9）。hve 側は同日に実装し、実機で確認した（`WP-LIFT-18`・`WP-LIFTUI-06`・`WP-CAM-15`。[ImplementationPlan.md](../ImplementationPlan.md) §6 の行 10）。アームの制御器のファームは fk-system が書く。**
+**本文の「案」は、この文書のとおりに実装した。**腕が出ていることの表示だけは 2026-12-12 にやめた（spec [Spec-ui.md](../spec/Spec-ui.md) §1.6）。
 新しい名前は [-names.md](DetailedDesign-names.md) へ移した（2026-11-17）。
 
 - 昇降部の口は [-protocol-modules.md](DetailedDesign-protocol-modules.md)（確かめ済み）を**そのまま使い、足すだけ**にする（安全の判定の入口を 1 つに保つ。spec §1「口の名前と形」）。

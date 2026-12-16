@@ -100,7 +100,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 | 項目 | 形 |
 | --- | --- |
 | 送る | スティックに触れている間・十字のボタンを押している間、`ui_hold_period_ms`（100 ms）ごと。**値は画面で計算した符号つきの速さ [deg/s]**。`yaw_dps` は正が左（`aim` と同じ）、`pitch_dps` は正が上（カメラが上を向く）。**ピッチの上下を逆にする設定は画面で符号を返してから送る**（カメラモジュールは知らない） |
-| スティックの速さ | 倒した量 `x`（中心から半径に対する割合。-1〜1。半径を超えたら半径に丸める）を軸ごとに `curve(x) = sign(x) × max(0, (|x| − look_deadzone) ÷ (1 − look_deadzone))^look_exp` に通し、そのスライダーの値（設定の下限〜上限）を掛ける。`look_deadzone` 0.12・`look_exp` 1.6（仮。画面の定数） |
+| スティックの速さ | 倒した量 `x`（中心から半径に対する割合。-1〜1。半径を超えたら半径に丸める）を軸ごとに `curve(x) = sign(x) × max(0, (abs(x) − look_deadzone) ÷ (1 − look_deadzone))^look_exp` に通し、そのスライダーの値（設定の下限〜上限）を掛ける。`look_deadzone` 0.12・`look_exp` 1.6（仮。画面の定数） |
 | 十字 | 押している 1 軸だけ、スライダーの値で送る（もう一方は 0） |
 | 離した | `{"t":"release_look"}` を 1 回送る（来なくても `hold_timeout_ms` で止まる） |
 | カメラモジュールの受け方 | `ControlLoop.look(yaw_dps, pitch_dps, owner)`。**昇降の `hold`・`lift_goto` とは別に持つ**（昇降を押しながらスティックを使える）。数値でない・有限でない値は無視。各軸の大きさを設定の**上限**に丸める（下限には丸めない。無段階のため） |
@@ -130,7 +130,7 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 | --- | --- |
 | やめる | 画面の `look`（0 でない軸）・ヨーかピッチの `hold`・ss の `aim`（ヨーを回す・ピッチを置く）・次の `view_reset`・`yaw_rehome` → `CANCELLED`。**昇降・倍率・静止画ではやめない**。省電力に入ったら `CANCELLED`。Arduino から行が来ない間は止めて待つ（`io_lost` が解けたら続ける） |
 | 原点探しとの関係 | `PREPARE`・`PASS`・`RETURN` の間は `YawHome` の「探す」を止める（向きは分かっているので探さないが、念のため優先で上書きする）。`PASS` で白線を通り抜けたときの置き直しは今の `YawHome` の規則（組・幅の確かめ）そのまま |
-| `state.view_reset` | `{"status":"MOVING"|"DONE"|"CANCELLED"|"FAILED","rehomed":true|false}` か `null`（まだ押していない）。次の `view_reset` まで残す |
+| `state.view_reset` | `{"status":"MOVING"\|"DONE"\|"CANCELLED"\|"FAILED","rehomed":true\|false}` か `null`（まだ押していない）。次の `view_reset` まで残す |
 | 画面 | `MOVING` の間は札「視点を戻しています」。**`DONE` で `rehomed` が真になったら、`#osdHome` に「原点を取り直しました」を 3 秒**（その画面が `MOVING` を見ていたときだけ。開き直した画面に出し直さない） |
 | 偽物 | 偽の UNO の白線（[-yaw-home.md](DetailedDesign-yaw-home.md) §5）でそのまま動く |
 
@@ -138,10 +138,10 @@ spec [Spec-ui.md](../spec/Spec-ui.md) §0.1（見た目と並び）・§1.4（�
 
 | 所 | 形 |
 | --- | --- |
-| 昇降部の設定 | `GET`/`PUT /api/settings` の `camera_base_mm`（整数 mm。`CAMERA_BASE_MM_DEFAULT` 2455・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000）。**`ceiling_margin_mm` と同じく欠けてもよい**（NVS に無い → 1800 として読み `using_defaults` にしない／`PUT` に無い → 今の値を保つ／整数でない・範囲外 → `400` でほかも保存しない）。2026-12-16 から上端の閾値の計算にも使う（`camera_top_mm`） |
+| 昇降部の設定 | `GET`/`PUT /api/settings` の `camera_base_mm`（整数 mm。`CAMERA_BASE_MM_DEFAULT` 2455・`CAMERA_BASE_MM_MIN` 0〜`CAMERA_BASE_MM_MAX` 5000）。**`ceiling_margin_mm` と同じく欠けてもよい**（NVS に無い → 既定の 2455 として読み `using_defaults` にしない／`PUT` に無い → 今の値を保つ／整数でない・範囲外 → `400` でほかも保存しない）。2026-12-16 から上端の閾値の計算にも使う（`camera_top_mm`） |
 | 偽の昇降部 2 つ（`tools/`） | 同じ形で持つ |
 | カメラモジュール | `GET /api/settings` に昇降部の `camera_base_mm` を載せる（昇降部が返さなければ載せない）。`PUT` は昇降部が対応しているときだけ中継（`ceiling_margin_mm` と同じ扱い） |
-| 画面 | 高さの表示 ＝ `camera_base_mm + height_mm`（`height_ok` が偽なら「読めない」）。目標の入力 − `camera_base_mm` を `target_mm` として送る。**設定が取れないときは 1800 で表示し**、設定の「高さ」区分に「昇降部から取れない」と出す |
+| 画面 | 高さの表示 ＝ `camera_base_mm + height_mm`（`height_ok` が偽なら「読めない」）。目標の入力 − `camera_base_mm` を `target_mm` として送る。**設定が取れないときは 2455 で表示し**（2026-12-07 に 1800 から）、設定の「高さ」区分に「昇降部から取れない」と出す |
 
 **上端でのカメラの高さ（`camera_top_mm`。2026-12-16。`WP-LIFT-27`。spec §2.5）**: 形・欠けたとき・検証は [-protocol.md](DetailedDesign-protocol.md) §3。
 

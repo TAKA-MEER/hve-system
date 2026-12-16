@@ -229,7 +229,7 @@ input{font:inherit}
           <div class="sub" id="camCeil">天井まで <b>1200 mm</b></div>
         </div>
         <div class="goto">
-          <label>目標（床から mm）<input type="number" id="camTarget" value="2400" inputmode="numeric"></label>
+          <label>目標（床から mm）<input type="number" id="camTarget" value="2600" inputmode="numeric"></label>
           <div class="toggle"><button class="stopside" id="stopBtn">停止する</button><button class="goside" id="gotoBtn">目標の高さへ</button></div>
         </div>
         <div class="ops">
@@ -260,8 +260,8 @@ input{font:inherit}
 
   // ---- 状態（シミュレーション。実機には繋がらない） ----
   const SP = {up:300, down:300, p:10, y:10};       // 速さ [mm/s・°/s]（体験版は昇降を速めにした。実機の値ではない）
-  const GAUGE_FULL = 1800, CEIL_AT = 2400;         // 昇降の幅・天井の位置（下端から mm）
-  const S = {h:1200, target:1500, base:1800, stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, port:false};
+  const GAUGE_FULL = 845, CEIL_AT = 1745;          // 昇降の幅・天井の位置（下端から mm）
+  const S = {h:545, target:745, base:2455, stick:null, reset:null, auto:null, pitch:-25, yaw:0, zoom:1, active:null, port:false};
 
   // ---- 論理キャンバスを画面いっぱいまで等倍で拡大 ----
   // 横長 1280×720・縦長 960×1280。スマホでは字が小さくなりすぎるので、

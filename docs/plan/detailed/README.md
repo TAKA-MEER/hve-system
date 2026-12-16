@@ -2,11 +2,8 @@
 
 [仕様書](../spec/README.md)（`docs/plan/spec/`）を入力とし、**実装できる形に落とした設計書。**
 
-**本体は [DetailedDesign.md](DetailedDesign.md)。2026-10-06 初版。**
-提案 `P-5`〜`P-10` は 2026-10-06 にすべて採用（[-open.md](DetailedDesign-open.md) §1）。旧版は [archive/v1/detailed/](../archive/v1/detailed/README.md)。
-
-**既存コードのコメントにある `docs/plan/detailed/…` への参照は旧版を指して書かれた。**v2 で同じファイル名を使っているので、
-パケットで触ったファイルから v2 に直していく（[-packets.md](DetailedDesign-packets.md) §0）。
+**本体は [DetailedDesign.md](DetailedDesign.md)**（2026-10-06 初版。以後、決まるたびに更新し、あとから足した機能は下の表の別ファイルに書く）。
+旧版は [archive/v1/detailed/](../archive/v1/detailed/README.md)。コードのコメントにある `docs/plan/detailed/…` への参照は **v2（ここ）を指す**。
 
 ---
 
@@ -22,21 +19,24 @@
 
 ## 2. ファイル構成
 
+「実装済み」はコードに入っていること。実機で確かめたかは [ImplementationPlan.md](../ImplementationPlan.md) §4・§6 が正。
+
 | ファイル | 内容 | 状態 |
 | --- | --- | --- |
-| **[DetailedDesign.md](DetailedDesign.md)** | **本体。**設計方針・全体構成・安全の取り決めの落とし方・部分ごとの設計・段階 | 初版 |
-| [DetailedDesign-names.md](DetailedDesign-names.md) | **名前辞書・仮値の一覧。**この文書に無い名前を実装で作ってはいけない | 初版 |
-| [DetailedDesign-protocol.md](DetailedDesign-protocol.md) | 通信・周期・メッセージ・設定 API・UART | 初版 |
-| [DetailedDesign-protocol-modules.md](DetailedDesign-protocol-modules.md) | 上部モジュールの複数対応（fk-system・ss-system が繋ぐ口） | **確かめ済み**（2026-11-05。fk-system・ss-system。作業パケットは `WP-LIFT-13`・`-14`・`WP-LIFTUI-03`・`WP-CAM-10`） |
-| [DetailedDesign-protocol-arm.md](DetailedDesign-protocol-arm.md) | 昇降部とアームの制御器の取り決め（spec `H-M7`。#4e・確認ダイアログ・`H-X15`） | **案**（2026-11-17。輸送路は `th-rpi-ap` に決定。fk-system の確かめ待ち） |
-| [DetailedDesign-yaw-home.md](DetailedDesign-yaw-home.md) | ヨーの原点取り（白線のセンサ・`W` 行・自動で探す・通るたびに直す。spec Spec-ui §1.4） | 初版（2026-12-01） |
-| [DetailedDesign-ui-th.md](DetailedDesign-ui-th.md) | 画面を th-system に合わせる（見た目・ヘッダの写し方）・スティックの `look`・視点リセット・下端でのカメラの高さ（spec Spec-ui §0.1・§1.4・§1.7・§1.8） | 初版（2026-12-05） |
-| [DetailedDesign-ota.md](DetailedDesign-ota.md) | 昇降部のファームのネットワーク経由の更新（ArduinoOTA・停止中だけ受け付ける・更新の途中の扱い。spec Spec-safety §5） | 初版（2026-12-07） |
-| [DetailedDesign-warn.md](DetailedDesign-warn.md) | 動いている間の警告の音（th のラズパイへ UDP・鳴らないことの表示。spec Spec-safety §6） | 初版（2026-12-10） |
-| [DetailedDesign-power.md](DetailedDesign-power.md) | 外し忘れの省電力・電源断（spec [Spec-power.md](../spec/Spec-power.md)） | 初版（2026-11-10） |
-| [DetailedDesign-hardware.md](DetailedDesign-hardware.md) | 機器・ピン（多くが仮）・電源・**UnitV2 で要確認のこと** | 初版 |
-| [DetailedDesign-packets.md](DetailedDesign-packets.md) | **作業パケットと受け入れ条件** | 初版 |
-| [DetailedDesign-open.md](DetailedDesign-open.md) | **ユーザー判断待ちの提案**・未確定・申し送り・レビュー指摘管理表 | 初版 |
+| **[DetailedDesign.md](DetailedDesign.md)** | **本体。**設計方針・全体構成・安全の取り決めの落とし方・部分ごとの設計・段階 | 更新中 |
+| [DetailedDesign-names.md](DetailedDesign-names.md) | **名前辞書・仮値の一覧。**この文書に無い名前を実装で作ってはいけない | 更新中 |
+| [DetailedDesign-protocol.md](DetailedDesign-protocol.md) | 通信・周期・メッセージ・設定 API・UART | 更新中 |
+| [DetailedDesign-protocol-modules.md](DetailedDesign-protocol-modules.md) | 上部モジュールの複数対応（fk-system・ss-system が昇降部に繋ぐ口・`goto`・単体の操作の天井） | 実装済み（2026-11-05 に fk-system・ss-system が確かめた） |
+| [DetailedDesign-protocol-arm.md](DetailedDesign-protocol-arm.md) | 昇降部とアームの制御器の取り決め（spec `H-M7`。#4e・確認ダイアログ・`H-X15`） | 実装済み（2026-11-17 に fk-system が確かめた） |
+| [DetailedDesign-protocol-ss.md](DetailedDesign-protocol-ss.md) | カメラモジュールが ss-system に開く口（`aim`・ヨーの向き・静止画） | 実装済み（2026-11-16 に ss-system が確かめた） |
+| [DetailedDesign-yaw-home.md](DetailedDesign-yaw-home.md) | ヨーの原点取り（白線のセンサ・`W` 行・自動で探す・通るたびに直す。spec Spec-ui §1.4） | 実装済み（2026-12-01） |
+| [DetailedDesign-ui-th.md](DetailedDesign-ui-th.md) | 画面を th-system に合わせる（見た目・ヘッダの写し方）・スティックの `look`・視点リセット・下端でのカメラの高さ（spec Spec-ui §0.1・§1.4・§1.7・§1.8） | 実装済み（2026-12-05） |
+| [DetailedDesign-ota.md](DetailedDesign-ota.md) | 昇降部のファームのネットワーク経由の更新（ArduinoOTA・停止中だけ受け付ける・更新の途中の扱い。spec Spec-safety §5） | 実装済み（2026-12-07） |
+| [DetailedDesign-warn.md](DetailedDesign-warn.md) | 動いている間の警告の音（th のラズパイへ UDP・鳴らないことの表示。spec Spec-safety §6） | 実装済み（2026-12-10） |
+| [DetailedDesign-power.md](DetailedDesign-power.md) | 外し忘れの省電力・電源断（spec [Spec-power.md](../spec/Spec-power.md)） | 実装済み（2026-11-10） |
+| [DetailedDesign-hardware.md](DetailedDesign-hardware.md) | 機器・ピン・電源・UnitV2 の実機調査の結果 | 更新中 |
+| [DetailedDesign-packets.md](DetailedDesign-packets.md) | **作業パケットと受け入れ条件**（渡した時点の記録。済んだものは書き換えない） | 更新中 |
+| [DetailedDesign-open.md](DetailedDesign-open.md) | ユーザー判断待ちの提案・未確定・申し送り・レビュー指摘管理表 | 更新中 |
 
 ## 3. 実装者への 3 つの約束（旧版と同じ）
 

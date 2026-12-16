@@ -11,15 +11,15 @@
 
 | フォルダ・ファイル | 役割 | 現状 |
 | --- | --- | --- |
-| [`spec/`](spec/README.md) | **仕様書＝完成形の正本。**詳細設計・実装計画はここを入力にして書く | **v2 を再設計中（2026-10-06〜）。骨格のみ** |
-| [`detailed/`](detailed/README.md) | **詳細設計書。**ノード名・トピック名・ピン・作業パケット | v2 は空（spec の後） |
-| [`archive/v1/`](archive/v1/spec/README.md) | 旧版（v1）の spec・detailed。いまの実装はこれに沿っている | **参照のみ** |
+| [`spec/`](spec/README.md) | **仕様書＝完成形の正本。**詳細設計・実装計画はここを入力にして書く | **v2**（2026-10-06 初版。決まるたびに更新） |
+| [`detailed/`](detailed/README.md) | **詳細設計書。**メッセージ・名前・ピン・作業パケット | **v2**（同上）。いまの実装はこれに沿っている |
+| [`archive/v1/`](archive/v1/spec/README.md) | 旧版（v1。カメラ部がラズパイ 4）の spec・detailed・使い方・試験の記録 | **参照のみ**（いまのコードには当てはまらない） |
 | [`source/`](source/README.md) | spec に統合する前の原典・先行試作の設計書への参照 | 参照専用 |
-| [`ImplementationPlan.md`](ImplementationPlan.md) | 実装の進め方と進み具合 | 進め方（§2）のみ確定 |
-| [`EXCEPTION-LEDGER.md`](EXCEPTION-LEDGER.md) | デモ特例で省略・バイパスした事項の台帳 | 空 |
-| [`operation-ideas.md`](operation-ideas.md) | 盤前の操作を補う案（検討メモ） | 案出し |
-| [`stabilization.md`](stabilization.md) | カメラの揺れへのソフトウェアでの対応（検討メモ） | 案出し・判断待ち |
-| [`ui-header.md`](ui-header.md) | 画面を th-system の UI に合わせる（検討メモと案の画面 `ui-header-mockup.html`） | 案の画面を見て判断待ち |
+| [`ImplementationPlan.md`](ImplementationPlan.md) | 実装の進め方（§2）と進み具合（§4・§6） | 更新中 |
+| [`EXCEPTION-LEDGER.md`](EXCEPTION-LEDGER.md) | デモ特例で省略・バイパスした事項の台帳 | 未クローズの件数は台帳の冒頭 |
+| [`operation-ideas.md`](operation-ideas.md) | 盤前の操作を補う案（検討メモ。2026-09-25 の v1 の時期） | 一部を採用済み。残りは案 |
+| [`stabilization.md`](stabilization.md)（詳細 [`-options`](stabilization-options.md)） | カメラの揺れへのソフトウェアでの対応（検討メモ。2026-09-25 の v1 の時期） | **保留**（実機で揺れを見てから決める） |
+| [`ui-header.md`](ui-header.md) | 画面を th-system の UI に合わせる（検討メモと案の画面 [`ui-header-mockup.html`](ui-header-mockup.html)） | **採用済み**（2026-12-05 に spec へ移した。経緯の記録） |
 
 新しく読むならまず `spec/README.md`。
 

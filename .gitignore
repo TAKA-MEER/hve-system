@@ -1,4 +1,4 @@
-# Python（camera/ のラズパイ側アプリ）
+# Python（camera/ のカメラモジュールのアプリ・tools/）
 __pycache__/
 *.pyc
 *.pyo
