@@ -16,6 +16,10 @@ const lift_gauge_full_mm = 845;   // 高さのゲージの満量（モックア�
 const CAMERA_BASE_MM_DEFAULT = 2455; // 下端でのカメラの高さの既定（昇降部が返さないとき・取れないときの表示）
 const CAMERA_BASE_MM_MIN = 0;
 const CAMERA_BASE_MM_MAX = 5000;
+const CAMERA_TOP_MM_DEFAULT = 3300;  // 上端でのカメラの高さ〈床から〉の既定（spec Spec-ui §2.5。WP-LIFT-27）
+const CAMERA_TOP_MM_MIN = 0;
+const CAMERA_TOP_MM_MAX = 6000;
+const TOP_DIFF_MIN_MM = 100;         // 上端は下端よりこの差以上高いこと [mm]
 
 const SETTING_AXES = [
   {key: 'lift_up', name: '上昇', unit: 'mm/s', abs_low: 0, abs_high: 255, step: 1},
@@ -27,6 +31,8 @@ const SETTING_CEILING = {key: 'ceiling_standalone', name: '単体の操作でも
 const SETTING_CEILING_MARGIN = {key: 'ceiling_margin_mm', name: '天井の閾値', unit: 'mm', abs_low: 150, abs_high: 3000, step: 1, default: 500};
 const CEILING_MARGIN_NOTE = '上部モジュールの距離計から天井までこの距離以下なら上昇しない（既定 500）';
 const SETTING_CAMERA_BASE = {key: 'camera_base_mm', name: '下端でのカメラの高さ（床から）', unit: 'mm', abs_low: CAMERA_BASE_MM_MIN, abs_high: CAMERA_BASE_MM_MAX, step: 1, default: CAMERA_BASE_MM_DEFAULT};
+const SETTING_CAMERA_TOP = {key: 'camera_top_mm', name: '上端でのカメラの高さ（床から）', unit: 'mm', abs_low: CAMERA_TOP_MM_MIN, abs_high: CAMERA_TOP_MM_MAX, step: 1, default: CAMERA_TOP_MM_DEFAULT};
+const TOP_WARNING_TEXT = '機械の上端より手前の値にする';
 
 const REASON_TEXT = {
   CEILING_NEAR: ['ng', '天井が近いため上昇できません'],
@@ -160,24 +166,44 @@ function baseOrDefault(base) {
   const b = Number(base);
   return isFinite(b) ? b : CAMERA_BASE_MM_DEFAULT;
 }
+/** 高さの図の満量と目標の上限（下端から）＝ camera_top_mm − camera_base_mm。取れないときは既定の 845（WP-LIFT-27） */
+function gaugeFullMm(base, top) {
+  if (top === null || top === undefined || top === '') return lift_gauge_full_mm;
+  const t = Number(top);
+  if (!isFinite(t)) return lift_gauge_full_mm;
+  return t - baseOrDefault(base);
+}
+/** 2 つの高さの差（上端は下端から ○ mm）。どちらか数値でなければ null */
+function topDiffMm(base, top) {
+  if (base === '' || base === null || base === undefined || top === '' || top === null || top === undefined) return null;
+  const b = Number(base);
+  const t = Number(top);
+  if (!isFinite(b) || !isFinite(t)) return null;
+  return t - b;
+}
+function topDiffText(base, top) {
+  const diff = topDiffMm(base, top);
+  return diff === null ? null : `上端は下端から ${diff} mm`;
+}
 /** 目標の入力（床から mm）→ 昇降部へ送る target_mm（下端から）。範囲外・数値でなければ null */
-function targetFromFloor(input, base) {
+function targetFromFloor(input, base, top) {
   const v = Number(input);
   if (input === '' || input === null || input === undefined || !isFinite(v) || !Number.isInteger(v)) return null;
   const b = baseOrDefault(base);
-  if (v < b || v > b + lift_gauge_full_mm) return null;
+  if (v < b || v > b + gaugeFullMm(b, top)) return null;
   return v - b;
 }
 /** 「停止する │ 目標の高さへ」トグルの押せる／押せない（§1.4。入力欄の今の値で毎回計算） */
-function toggleState(input, base, height_mm, height_ok, moving) {
+function toggleState(input, base, height_mm, height_ok, moving, top) {
   if (moving) return {goCan: false, goWhy: '移動中です', stopCan: true, stopWhy: null};
   if (height_ok === false) return {goCan: false, goWhy: '高さが読めません', stopCan: false, stopWhy: '止めるものがありません'};
   if (input === '' || input === null || input === undefined || !isFinite(Number(input)) || !Number.isInteger(Number(input))) {
     return {goCan: false, goWhy: '目標を入れてください', stopCan: false, stopWhy: '止めるものがありません'};
   }
   const b = baseOrDefault(base);
-  const target = targetFromFloor(input, b);
-  if (target === null) return {goCan: false, goWhy: `目標は ${b}〜${b + lift_gauge_full_mm} mm`, stopCan: false, stopWhy: '止めるものがありません'};
+  const full = gaugeFullMm(b, top);
+  const target = targetFromFloor(input, b, top);
+  if (target === null) return {goCan: false, goWhy: `目標は ${b}〜${b + full} mm`, stopCan: false, stopWhy: '止めるものがありません'};
   const height = Number(height_mm) || 0;
   if (Math.abs(target - height) < 1) return {goCan: false, goWhy: 'すでに目標の高さです', stopCan: false, stopWhy: '止めるものがありません'};
   return {goCan: true, goWhy: null, stopCan: false, stopWhy: '止めるものがありません'};
@@ -354,6 +380,29 @@ function validateCameraBase(raw) {
   }
   return {ok: true, value: v};
 }
+/** 上端でのカメラの高さ（床から）（0〜6000 の整数）。設定の「高さ」区分で使う */
+function validateCameraTop(raw) {
+  if (raw === '' || raw === null || raw === undefined || typeof raw === 'boolean' || !isFinite(Number(raw))) {
+    return {ok: false, text: '上端でのカメラの高さ（床から）: 数値を入れてください'};
+  }
+  const v = Number(raw);
+  if (!Number.isInteger(v)) return {ok: false, text: '上端でのカメラの高さ（床から）: 整数にしてください'};
+  if (v < CAMERA_TOP_MM_MIN || v > CAMERA_TOP_MM_MAX) {
+    return {ok: false, text: `上端でのカメラの高さ（床から）: ${CAMERA_TOP_MM_MIN}〜${CAMERA_TOP_MM_MAX} mm の整数にしてください`};
+  }
+  return {ok: true, value: v};
+}
+/** 2 つの高さの組（それぞれの範囲と差 100 mm 以上）。「高さ」区分の保存可否と理由文 */
+function validateHeights(baseRaw, topRaw) {
+  const base = validateCameraBase(baseRaw);
+  if (!base.ok) return {ok: false, text: base.text};
+  const top = validateCameraTop(topRaw);
+  if (!top.ok) return {ok: false, text: top.text};
+  if (top.value - base.value < TOP_DIFF_MIN_MM) {
+    return {ok: false, text: `上端でのカメラの高さ（床から）: 下端より ${TOP_DIFF_MIN_MM} mm 以上高くしてください（いま ${top.value - base.value} mm）`};
+  }
+  return {ok: true, base: base.value, top: top.value, text: ''};
+}
 function settingsErrorText(errors) {
   if (!errors || !errors.length) return '';
   const first = errors[0].text;
@@ -402,6 +451,8 @@ let goto_band = '';
 let settings_draft = null;
 let base_value = CAMERA_BASE_MM_DEFAULT; // 設定の camera_base_mm（取れなければ 2455）
 let base_available = true;               // false のとき「昇降部から取れない」を出す
+let top_value = CAMERA_TOP_MM_DEFAULT;   // 設定の camera_top_mm（取れなければ範囲・満量は 845）
+let top_available = true;                // false のとき上端の欄は無効（古い昇降部。PUT に載せない）
 let recent_fault = null;                 // 直近の異常 {text, at}
 let update_phase = null;                 // ファームの無線更新の phase（'start' / 'failed' / null）
 let why_el = null;
@@ -411,6 +462,11 @@ const $ = (id) => document.getElementById(id);
 function nowMs() { return performance.now(); }
 function cameraBase() {
   return Number.isFinite(Number(base_value)) ? Number(base_value) : CAMERA_BASE_MM_DEFAULT;
+}
+/** 設定の camera_top_mm。昇降部が対応していないときは null（範囲・満量は既定の 845 に戻る） */
+function cameraTop() {
+  if (!top_available) return null;
+  return Number.isFinite(Number(top_value)) ? Number(top_value) : null;
 }
 
 /* --- 固定論理キャンバスを拡大（モックアップの fit と同じ） --- */
@@ -493,11 +549,20 @@ function loadSettings() {
       } else {
         base_available = false;
       }
+      if (body.settings && body.settings[SETTING_CAMERA_TOP.key] !== undefined
+          && body.settings[SETTING_CAMERA_TOP.key] !== null
+          && Number.isFinite(Number(body.settings[SETTING_CAMERA_TOP.key]))) {
+        top_value = body.settings[SETTING_CAMERA_TOP.key];
+        top_available = true;
+      } else {
+        top_available = false;
+      }
       applySettings(body.settings);
       render();
     })
     .catch(() => {
       base_available = false;
+      top_available = false;
     });
 }
 
@@ -689,7 +754,8 @@ function render() {
 
   // 主表示
   const height = state.height_ok === false ? 0 : Number(state.height_mm) || 0;
-  const pct = `${Math.min(100, Math.max(0, (height / lift_gauge_full_mm) * 100))}%`;
+  const full = gaugeFullMm(base, cameraTop());
+  const pct = `${Math.min(100, Math.max(0, (height / full) * 100))}%`;
   const fill = document.querySelector('#gauge .fill');
   if (fill) fill.style.height = pct;
   const bigFill = document.querySelector('#liftFig .fill');
@@ -731,7 +797,7 @@ function render() {
 
   // トグル（停止する │ 目標の高さへ）
   const input = $('gotoTarget');
-  const togg = toggleState(input ? input.value : '', base, state.height_mm, state.height_ok, !!goto_mode);
+  const togg = toggleState(input ? input.value : '', base, state.height_mm, state.height_ok, !!goto_mode, cameraTop());
   const goBtn = $('gotoGo');
   const stopBtn = $('gotoStop');
   goBtn.classList.toggle('can', updating ? false : togg.goCan);
@@ -757,12 +823,38 @@ function render() {
   $('cnOwner').textContent = ownerText(state.owner, state.owner_name, ownerBusyLabel(modules, state.owner_name));
   $('stProv').textContent = state.provisional && state.provisional.length
     ? provisionalText(state.provisional) : 'なし';
+  // 設定の画面を開いているあいだは欄を書き換えない（下端と上端の両方を編集中に、
+  // フォーカスを外れた欄がサーバーの値へ戻ってしまうため。値は開くときに寄せる）
+  const settingsShown = $('scSet').classList.contains('show');
   if (!base_available) {
     $('stBaseNote').textContent = '昇降部から取れない（表示は 2455 mm で出しています）';
-  } else if (!$('stBase').matches(':focus')) {
+  } else if (!settingsShown && !$('stBase').matches(':focus')) {
     $('stBase').value = String(base);
     $('stBaseNote').textContent = '';
   }
+  if (!top_available) {
+    $('stTop').disabled = true;
+    $('stTopNote').textContent = 'この昇降部は上端の設定に対応していません（古いファーム。保存しても送りません）';
+  } else {
+    $('stTop').disabled = false;
+    if (!settingsShown && !$('stTop').matches(':focus')) $('stTop').value = String(cameraTop());
+    updateTopNote();
+  }
+}
+/** 「高さ」区分の注記（上端は下端から ○ mm＋機械の上端より手前の値にする）と保存可否 */
+function updateTopNote() {
+  const diffText = topDiffText($('stBase').value, $('stTop').value);
+  $('stTopNote').textContent = diffText ? `${diffText}。${TOP_WARNING_TEXT}` : TOP_WARNING_TEXT;
+}
+function validateHeightInputs() {
+  updateTopNote();
+  if (!top_available) {
+    $('saveBase').disabled = false;
+    return true;
+  }
+  const checked = validateHeights($('stBase').value, $('stTop').value);
+  $('saveBase').disabled = !checked.ok;
+  return checked.ok;
 }
 
 function tick() {
@@ -778,6 +870,8 @@ function showSettings() {
   $('screenName').textContent = '設定';
   buildSettingsBody(current_settings || {}, (last_state && last_state.provisional) || []);
   $('stBase').value = String(cameraBase());
+  if (top_available && cameraTop() !== null) $('stTop').value = String(cameraTop());
+  validateHeightInputs();
 }
 function showMain() {
   $('scSet').classList.remove('show');
@@ -800,6 +894,11 @@ function buildSettingsBody(settings, provisional) {
   settings_draft[SETTING_CEILING_MARGIN.key] =
     marginCurrent === undefined || marginCurrent === null ? SETTING_CEILING_MARGIN.default : marginCurrent;
   settings_draft[SETTING_CEILING.key] = (settings || {})[SETTING_CEILING.key] !== false;
+  if (settings && settings[SETTING_CAMERA_TOP.key] !== undefined && settings[SETTING_CAMERA_TOP.key] !== null
+      && Number.isFinite(Number(settings[SETTING_CAMERA_TOP.key]))) {
+    top_value = settings[SETTING_CAMERA_TOP.key];
+    top_available = true;
+  }
   // 天井の区分（#stStandalone / #stMargin）。昇降部が対応していなければ押せない
   const supported = (settings || {})[SETTING_CEILING.key] !== undefined
     || (settings || {})[SETTING_CEILING_MARGIN.key] !== undefined;
@@ -855,7 +954,8 @@ function validateSettingsInputs() {
   if (ceilEl) ceilEl.disabled = ceilBad || (settings_draft && settings_draft.__unsupported === true);
   return errors.length === 0;
 }
-/** 速度の設定（+出力上限と天井）をまとめて送る。camera_base_mm は今の値を載せる */
+/** 速度の設定（+出力上限と天井）をまとめて送る。高さ（下端・上端）は載せない
+ * （「高さ」区分の保存だけが載せる。開いたままの別の画面が古い高さへ戻さないため。WP-LIFT-27） */
 function speedPayload() {
   const payload = {};
   for (const axis of SETTING_AXES) {
@@ -865,7 +965,6 @@ function speedPayload() {
   payload[SETTING_MOTOR.key] = Number(settings_draft[SETTING_MOTOR.key]);
   payload[SETTING_CEILING_MARGIN.key] = Number(settings_draft[SETTING_CEILING_MARGIN.key]);
   payload[SETTING_CEILING.key] = settings_draft[SETTING_CEILING.key] !== false;
-  payload[SETTING_CAMERA_BASE.key] = cameraBase();
   return payload;
 }
 async function putSettings(payload) {
@@ -878,19 +977,30 @@ async function putSettings(payload) {
     const body = await response.json().catch(() => ({}));
     const reasons = Array.isArray(body.errors) ? body.errors : [];
     $('stErr').textContent = reasons.length ? reasons.join(' / ') : '保存できません（理由が分かりませんでした）';
-    return false;
+    return null;
   }
   if (!response.ok) {
     $('stErr').textContent = '保存できません（サーバーのエラー）';
-    return false;
+    return null;
   }
-  return true;
+  // 成功の返事の settings を返す（送った本文で置き換えると、載せなかった高さが消えるため）
+  const body = await response.json().catch(() => ({}));
+  return body && body.settings ? body.settings : {};
 }
 function savedToast(saved) {
-  current_settings = saved;
-  if (saved && saved[SETTING_CAMERA_BASE.key] !== undefined) {
-    base_value = saved[SETTING_CAMERA_BASE.key];
+  // 返事といま持っている設定を合成する（速度・天井の保存では高さを送らないので、
+  // 返事に高さが無くても画面が持つ高さは消えない）
+  const merged = Object.assign({}, current_settings || {}, saved || {});
+  current_settings = merged;
+  saved = merged;
+  if (merged[SETTING_CAMERA_BASE.key] !== undefined && merged[SETTING_CAMERA_BASE.key] !== null) {
+    base_value = merged[SETTING_CAMERA_BASE.key];
     base_available = true;
+  }
+  if (merged[SETTING_CAMERA_TOP.key] !== undefined && merged[SETTING_CAMERA_TOP.key] !== null
+      && Number.isFinite(Number(merged[SETTING_CAMERA_TOP.key]))) {
+    top_value = merged[SETTING_CAMERA_TOP.key];
+    top_available = true;
   }
   applySettings(saved);
   render();
@@ -900,29 +1010,35 @@ function savedToast(saved) {
 }
 async function saveSpeedSettings() {
   if (!validateSettingsInputs()) return;
-  const payload = speedPayload();
-  if (await putSettings(payload)) savedToast(payload);
+  const saved = await putSettings(speedPayload());
+  if (saved) savedToast(saved);
 }
 /** 天井の区分の保存（速度の設定も一緒に送る。欠けると昇降部が 400 を返す） */
 async function saveCeilSettings() {
   settings_draft[SETTING_CEILING.key] = $('stStandalone').checked;
   settings_draft[SETTING_CEILING_MARGIN.key] = $('stMargin').value;
   if (!validateSettingsInputs()) return;
-  const payload = speedPayload();
-  if (await putSettings(payload)) savedToast(payload);
+  const saved = await putSettings(speedPayload());
+  if (saved) savedToast(saved);
 }
 async function saveBaseSetting() {
-  const checked = validateCameraBase($('stBase').value);
+  // 「高さ」区分の保存だけが下端・上端の高さを載せる（昇降部が対応しているときだけ上端も）
+  const checked = top_available
+    ? validateHeights($('stBase').value, $('stTop').value)
+    : validateCameraBase($('stBase').value);
   if (!checked.ok) {
     $('stErr').textContent = checked.text;
+    validateHeightInputs();
     return;
   }
-  // 速度の設定も一緒に送る（欠けると昇降部が 400 を返す。camera_base_mm は今の値を保つ）
+  // 速度の設定も一緒に送る（欠けると昇降部が 400 を返す。高さが無ければ今の値を保つ）
   const payload = speedPayload();
-  payload[SETTING_CAMERA_BASE.key] = checked.value;
-  if (await putSettings(payload)) {
+  payload[SETTING_CAMERA_BASE.key] = checked.base !== undefined ? checked.base : checked.value;
+  if (top_available) payload[SETTING_CAMERA_TOP.key] = checked.top;
+  const saved = await putSettings(payload);
+  if (saved) {
     base_available = true;
-    savedToast(payload);
+    savedToast(saved);
   }
 }
 
@@ -961,6 +1077,8 @@ function initApp() {
   });
   $('stStandalone').addEventListener('input', () => { settings_draft[SETTING_CEILING.key] = $('stStandalone').checked; validateSettingsInputs(); });
   $('stMargin').addEventListener('input', () => { settings_draft[SETTING_CEILING_MARGIN.key] = $('stMargin').value; validateSettingsInputs(); });
+  $('stBase').addEventListener('input', validateHeightInputs);
+  $('stTop').addEventListener('input', validateHeightInputs);
   $('saveSpeed').addEventListener('click', saveSpeedSettings);
   $('saveCeil').addEventListener('click', saveCeilSettings);
   $('saveBase').addEventListener('click', saveBaseSetting);
@@ -988,8 +1106,8 @@ if (typeof module === 'object' && module !== null) {
     toggleState, liftSpeedText, pillFor, faultEntries, recentFaultText,
     ownerText, buttonNoteText, moveText, stateStale,
     ownerBusyLabel, modulesText, armConfirmView, armConfirmMessage, armStatusText,
-    validateSettingsDraft, validateCameraBase, settingsErrorText, provisionalText,
+    validateSettingsDraft, validateCameraBase, validateCameraTop, validateHeights, topDiffText, gaugeFullMm, settingsErrorText, provisionalText,
     updateText, updateDisablesButtons, UPDATE_START_TEXT, UPDATE_FAILED_TEXT,
-    SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_CAMERA_BASE, MOTOR_NOTE,
+    SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_CAMERA_BASE, SETTING_CAMERA_TOP, MOTOR_NOTE,
   };
 }

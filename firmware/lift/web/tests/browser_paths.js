@@ -860,17 +860,65 @@ test('20 下端でのカメラの高さを保存すると PUT に camera_base_mm
     await page.waitForSelector('#scSet.show');
     await page.click('#secList button[data-sec=height]');
     await page.fill('#stBase', '2000');
+    await page.waitForFunction(
+      () => document.getElementById('stTopNote').textContent.includes('上端は下端から 1300 mm'),
+      null, {timeout: 3000});
     await page.click('#saveBase');
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
     assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
     assert.equal(JSON.parse(puts[0]).camera_base_mm, 2000, 'PUT に camera_base_mm: 2000 が載る');
+    assert.equal(JSON.parse(puts[0]).camera_top_mm, 3300, 'PUT に camera_top_mm: 3300 が載る');
     await page.click('#setBack');
     await page.waitForFunction(() => document.getElementById('height').textContent.includes('3200'), null, {timeout: 3000});
     assert.deepEqual(errors, [], '画面に JavaScript のエラー');
   } finally {
     const now = await (await fetch(`${BASE}/api/settings`)).json();
     await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...now.settings, camera_base_mm: 2455})});
+      body: JSON.stringify({...now.settings, camera_base_mm: 2455, camera_top_mm: 3300})});
+    await cleanup();
+  }
+});
+
+/* --- 22. 上端の設定（WP-LIFT-27）---------------------------------------- */
+test('22 上端を保存すると PUT に載り、差が 100 未満では保存できず、速度の保存には高さを載せない', async (browser) => {
+  await postFake({height_mm: 1200, bottom: false, height_ok: true, ceiling: null, arm: {out: null}});
+  const {page, errors, cleanup} = await openScreen(browser);
+  try {
+    const puts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT') puts.push(request.postData());
+    });
+    await page.click('#openSettings');
+    await page.waitForSelector('#scSet.show');
+    await page.click('#secList button[data-sec=height]');
+    // 差 99 では保存ボタンが無効
+    await page.fill('#stBase', '3300');
+    await page.fill('#stTop', '3399');
+    assert.equal(await page.locator('#saveBase').isDisabled(), true, '差 99 mm では保存できない');
+    // 差 100 ちょうどで保存できる
+    await page.fill('#stTop', '3400');
+    assert.equal(await page.locator('#saveBase').isDisabled(), false, '差 100 mm では保存できる');
+    await page.click('#saveBase');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, {timeout: 3000});
+    assert.equal(puts.length, 1, `PUT が 1 回（${JSON.stringify(puts)}）`);
+    assert.equal(JSON.parse(puts[0]).camera_top_mm, 3400, 'PUT に camera_top_mm: 3400 が載る');
+    assert.equal(JSON.parse(puts[0]).camera_base_mm, 3300, 'PUT に camera_base_mm: 3300 が載る');
+    // 速度の保存には高さを載せない（変異 8）。保存のあとも高さの欄が消えない
+    await page.click('#secList button[data-sec=speed]');
+    await page.click('#saveSpeed');
+    await page.waitForTimeout(500);
+    assert.equal(puts.length, 2, `速度の PUT が 1 回（${JSON.stringify(puts)}）`);
+    const speedPut = JSON.parse(puts[1]);
+    assert.equal('camera_base_mm' in speedPut, false, '速度の保存に camera_base_mm を載せない');
+    assert.equal('camera_top_mm' in speedPut, false, '速度の保存に camera_top_mm を載せない');
+    await page.click('#secList button[data-sec=height]');
+    assert.equal(await page.locator('#stBase').inputValue(), '3300', '速度の保存のあとも下端の欄が残る');
+    assert.equal(await page.locator('#stTop').inputValue(), '3400', '速度の保存のあとも上端の欄が残る');
+    assert.deepEqual(errors, [], '画面に JavaScript のエラー');
+  } finally {
+    const now = await (await fetch(`${BASE}/api/settings`)).json();
+    await fetch(`${BASE}/api/settings`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...now.settings, camera_base_mm: 2455, camera_top_mm: 3300})});
     await cleanup();
   }
 });

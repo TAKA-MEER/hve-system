@@ -504,21 +504,23 @@ def test_top_and_max_run_use_the_raised_bottom_values():
     assert _run(lift, conn, 1000 + 42300, 1000 + 42300, 30) == "MAX_RUN"
 
 
-# 以下の 3 つは数え方の試験。上端の値に依らないよう、全行程を 1800 mm にして確かめる
-def test_max_run_at_30_mm_s_stops_just_after_90_s(monkeypatch):
+# 以下の 3 つは数え方の試験。上端の値に依らないよう、全行程を 1800 mm（設定の差）に
+def test_max_run_at_30_mm_s_stops_just_after_90_s():
     """連続駆動の上限は全行程 1800 mm の 150 %（目標の速さで数える。30 mm/s なら 90 秒）。"""
-    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
     lift = FakeLift()
+    lift.settings["camera_base_mm"] = 1200
+    lift.settings["camera_top_mm"] = 3000  # 差 1800 mm
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 60000, 30) == "NONE"  # 固定 10 秒なら止まっている
     assert _run(lift, conn, 1000 + 60100, 1000 + 90000, 30) == "NONE"  # ちょうど上限は動かせる
     assert _run(lift, conn, 1000 + 90100, 1000 + 90100, 30) == "MAX_RUN"
 
 
-def test_max_run_sums_distance_when_target_speed_changes(monkeypatch):
+def test_max_run_sums_distance_when_target_speed_changes():
     """10 mm/s で 60 秒のあと 60 mm/s に上げても、その場では止まらない。"""
-    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
     lift = FakeLift()
+    lift.settings["camera_base_mm"] = 1200
+    lift.settings["camera_top_mm"] = 3000  # 差 1800 mm
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 60000, 10) == "NONE"
     # 601 000 + 6000 × (n) が 2 700 000 を超える最初の 100 ms 刻みは 95 100 ms
@@ -526,9 +528,10 @@ def test_max_run_sums_distance_when_target_speed_changes(monkeypatch):
     assert _run(lift, conn, 1000 + 95100, 1000 + 95100, 60) == "MAX_RUN"
 
 
-def test_max_run_allows_the_opposite_direction(monkeypatch):
-    monkeypatch.setattr(fake, "LIFT_TOP_MM", 1800)
+def test_max_run_allows_the_opposite_direction():
     lift = FakeLift()
+    lift.settings["camera_base_mm"] = 1200
+    lift.settings["camera_top_mm"] = 3000  # 差 1800 mm
     conn = module_conn(lift)
     assert _run(lift, conn, 1000, 1000 + 90100, 30) == "MAX_RUN"
     down = decode_hold(hold_text(press=2, direction="down", speed=30, ceiling=FAR), 1000 + 90200)
@@ -913,6 +916,26 @@ def test_goto_refuses_unknown_height_and_out_of_range_targets():
     assert state["dir"] == "stop" and state["goto"]["reason"] == "HEIGHT_UNKNOWN"
 
 
+def test_goto_range_and_max_run_follow_the_settings_top():
+    """goto の範囲と連続駆動の上限は設定の閾値（camera_top_mm − camera_base_mm）に従う（WP-LIFT-27）。"""
+    lift = FakeLift()
+    lift.settings["camera_top_mm"] = 2900  # 閾値 445 mm（既定 845 ではない）
+    lift.height_mm = 400
+    ss = named_conn(lift, name="ss", sensor=True)
+    send_goto(lift, ss, 1000, press=1, target=446, ceiling=FAR)
+    state = lift.step(1050)
+    assert state["goto"]["reason"] == "TARGET_RANGE"
+    send_goto(lift, ss, 1100, press=2, target=445, ceiling=FAR)
+    state = lift.step(1150)
+    assert state["goto"]["status"] == "MOVING" and state["dir"] == "up"
+    # 連続駆動の上限も設定の閾値 400 mm（150 % = 600 mm）で止まる
+    lift2 = FakeLift()
+    lift2.settings["camera_top_mm"] = 2855  # 閾値 400 mm
+    conn = module_conn(lift2)
+    assert _run(lift2, conn, 1000, 1000 + 6000, 100) == "NONE"
+    assert _run(lift2, conn, 1000 + 6100, 1000 + 6100, 100) == "MAX_RUN"
+
+
 def test_goto_up_obeys_the_ceiling_like_hold():
     lift = FakeLift()
     lift.height_mm = 800
@@ -1138,10 +1161,14 @@ async def test_settings_ceiling_margin_mm_round_trip(aiohttp_client, tmp_path):
 
 
 def test_settings_validation_camera_base_mm_is_optional_but_0_to_5000_int():
-    for good in (0, 1800, 5000):
+    for good in (0, 1800):
         body = good_settings()
         body["camera_base_mm"] = good
         assert validate_settings(body) == []
+    body = good_settings()
+    body["camera_base_mm"] = 5000
+    body["camera_top_mm"] = 5100  # 差 100 以上に合わせて上限を確認する
+    assert validate_settings(body) == []
     for bad in (-1, 5001, 1800.5, "1800", True, False, None, -100):
         body = good_settings()
         body["camera_base_mm"] = bad
@@ -1168,6 +1195,55 @@ async def test_settings_camera_base_mm_round_trip(aiohttp_client, tmp_path):
     assert (await client.put("/api/settings", json=bad)).status == 400
     kept = await (await client.get("/api/settings")).json()
     assert kept["settings"]["camera_base_mm"] == 2400
+    assert kept["settings"]["motor_max_pct"] == 50
+
+
+# --- 上端でのカメラの高さ camera_top_mm（spec Spec-ui §2.5・protocol §3。WP-LIFT-27）---
+
+
+def test_settings_validation_camera_top_mm_is_optional_but_0_to_6000_int_with_diff_100():
+    for good in (2600, 3300, 6000):
+        body = good_settings()
+        body["camera_top_mm"] = good
+        assert validate_settings(body) == [], good
+    for bad in (-1, 6001, 3300.5, "3300", True, False, None):
+        body = good_settings()
+        body["camera_top_mm"] = bad
+        assert validate_settings(body) != [], bad
+    # 差 99 は拒否、ちょうど 100 は通す（今の下端と合わせて見る）
+    body = good_settings()
+    body["camera_top_mm"] = 2455 + 99
+    assert any("camera_top_mm" in e for e in validate_settings(body))
+    body["camera_top_mm"] = 2455 + 100
+    assert validate_settings(body) == []
+    # 下端だけを送ったときは今の上端と合わせて見る
+    body = good_settings()
+    body["camera_base_mm"] = 3201  # 既定の上端 3300 との差 99
+    assert validate_settings(body, {"camera_base_mm": 2455, "camera_top_mm": 3300}) != []
+    body["camera_base_mm"] = 3200
+    assert validate_settings(body, {"camera_base_mm": 2455, "camera_top_mm": 3300}) == []
+
+
+async def test_settings_camera_top_mm_round_trip(aiohttp_client, tmp_path):
+    """既定 3300。変えたあと欠けた PUT は今の値を保つ。差 100 未満・範囲外は 400 でほかも保存しない。"""
+    app = fake.make_app(tmp_path, FakeLift())
+    client = await aiohttp_client(app)
+    body = await (await client.get("/api/settings")).json()
+    assert body["settings"]["camera_top_mm"] == 3300
+    put = good_settings()
+    put["camera_top_mm"] = 4000
+    assert (await client.put("/api/settings", json=put)).status == 200
+    saved = await (await client.get("/api/settings")).json()
+    assert saved["settings"]["camera_top_mm"] == 4000
+    assert (await client.put("/api/settings", json=good_settings())).status == 200  # 欠けた PUT
+    kept = await (await client.get("/api/settings")).json()
+    assert kept["settings"]["camera_top_mm"] == 4000, "欠けた PUT で既定に戻さない"
+    bad = good_settings()
+    bad["camera_top_mm"] = 2500  # 下端 2455 との差 45
+    bad["motor_max_pct"] = 80
+    assert (await client.put("/api/settings", json=bad)).status == 400
+    kept = await (await client.get("/api/settings")).json()
+    assert kept["settings"]["camera_top_mm"] == 4000
     assert kept["settings"]["motor_max_pct"] == 50
 
 
