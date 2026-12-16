@@ -532,6 +532,10 @@ void LiftController::apply_settings(const LiftSettings& settings) {
   set_motor_max_pct(settings.motor_max_pct);
   set_ceiling_standalone(settings.ceiling_standalone);
   set_ceiling_margin_mm(settings.ceiling_margin_mm);
+  // 上端の閾値（camera_top_mm − camera_base_mm）も差し替える。判定 #6・#8・goto の範囲・
+  // 連続駆動の上限（lift_max_run_um(top_mm_)）・top_detect が新しい閾値で効く（WP-LIFT-27）
+  top_mm_ = lift_settings_top_mm(settings);
+  state_.top_detect = LIFT_TOP_DETECT_ENABLED && top_mm_ >= 0;
 }
 
 bool LiftController::update_allowed(uint32_t now_ms) const {

@@ -2299,6 +2299,13 @@ LiftSettings settings_with_margin(int margin_mm) {
   settings.ceiling_margin_mm = margin_mm;
   return settings;
 }
+
+LiftSettings settings_with_heights(int base_mm, int top_mm) {
+  LiftSettings settings;
+  settings.camera_base_mm = base_mm;
+  settings.camera_top_mm = top_mm;
+  return settings;
+}
 }  // namespace
 
 // 変異 1・3: 判定が設定ではなく固定の 500 を使う／apply_settings が閾値を渡さない。
@@ -2399,6 +2406,50 @@ void test_saved_margin_applies_after_boot_and_missing_means_500() {
   rig.ctrl.apply_settings(lift_settings_from_saved(old_saved, &using_defaults));
   TEST_ASSERT_FALSE(using_defaults);
   TEST_ASSERT_TRUE(rig.climb(ui(1), 20, 2).dir == LiftDir::UP);
+}
+
+// --- WP-LIFT-27: 上端の閾値を設定（camera_top_mm − camera_base_mm）に ---
+
+// 変異 1（下げる）: apply_settings が上端の閾値を差し替えないと、新しい閾値 445 mm で止まらない
+void test_apply_settings_lower_top_threshold_stops_climb_there() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);  // 845 mm で作る
+  hal.set_height(500, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  TEST_ASSERT_TRUE(ctrl.step(0).dir == LiftDir::UP);  // 500 < 845 では上る
+  ctrl.apply_settings(settings_with_heights(2455, 2900));  // 閾値 445 mm
+  hal.set_height(500, true, 100);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 100), 100);
+  const LiftState state = ctrl.step(100);
+  TEST_ASSERT_FALSE(hal.motor_moving());
+  assert_reason(StopReason::TOP, state);
+  TEST_ASSERT_TRUE(state.top_detect);
+}
+
+// 変異 1（上げる）: 閾値を 1545 mm に上げたら、旧いきい 845 mm を越えても上れる
+void test_apply_settings_raise_top_threshold_climbs_past_old_top() {
+  FakeHal hal;
+  LiftController ctrl(&hal, LIFT_TOP_MM);
+  ctrl.apply_settings(settings_with_heights(2455, 4000));  // 閾値 1545 mm
+  hal.set_height(1000, true, 0);
+  ctrl.on_hold(ui(1), up_hold(1, 40, 0), 0);
+  const LiftState state = ctrl.step(0);
+  TEST_ASSERT_TRUE(hal.motor_moving());
+  assert_reason(StopReason::NONE, state);
+  TEST_ASSERT_TRUE(state.top_detect);
+}
+
+// 変異 6（連続駆動の上限）: 上限が新しい閾値（400 mm の 1.5 倍 = 6 秒ぶん）に従う
+void test_max_run_follows_settings_top_threshold() {
+  RunRig rig(LIFT_TOP_MM);  // 845 mm で作ってから設定で 400 mm に替える
+  rig.ctrl.apply_settings(settings_with_heights(2455, 2855));  // 閾値 400 mm
+  rig.ctrl.set_motor_max_pct(LIFT_DUTY_ABS_MAX_PCT);
+  rig.run(0, 6000, ui(1), 1, LiftDir::DOWN, 100, 100.0);
+  TEST_ASSERT_TRUE(rig.hal.motor_moving());
+  assert_reason(StopReason::NONE, rig.last);
+  const LiftState state = rig.run(6100, 6100, ui(1), 1, LiftDir::DOWN, 100, 100.0);
+  TEST_ASSERT_FALSE(rig.hal.motor_moving());
+  assert_reason(StopReason::MAX_RUN, state);
 }
 
 // 接続を何度も繋ぎ直しても hold を受け付け続ける（閉じた接続の番号の欄を使い回す）
@@ -2664,6 +2715,36 @@ void test_goto_target_out_of_range_is_refused() {
   // 上端が設定されていなければ、上の目標も範囲の外にしない
   GotoRig no_top(500, -1);
   assert_goto(GotoStatus::MOVING, StopReason::NONE, no_top.fk_goto(1, LIFT_TOP_MM + 100));
+}
+
+// 変異 6（goto の範囲）: goto の受け付けの範囲が新しい閾値に従う（WP-LIFT-27）
+void test_goto_range_follows_settings_top_threshold() {
+  {
+    GotoRig lowered(400);
+    LiftSettings s;
+    s.camera_base_mm = 2455;
+    s.camera_top_mm = 2900;  // 閾値 445 mm
+    lowered.ctrl.apply_settings(s);
+    const LiftState above = lowered.fk_goto(1, 446);
+    assert_goto(GotoStatus::NOT_ARRIVED, StopReason::TARGET_RANGE, above);
+    TEST_ASSERT_FALSE(lowered.hal.motor_moving());
+  }
+  {
+    GotoRig edge(400);
+    LiftSettings s;
+    s.camera_base_mm = 2455;
+    s.camera_top_mm = 2900;
+    edge.ctrl.apply_settings(s);
+    assert_goto(GotoStatus::MOVING, StopReason::NONE, edge.fk_goto(1, 445));
+  }
+  {
+    GotoRig raised(400);
+    LiftSettings s;
+    s.camera_base_mm = 2455;
+    s.camera_top_mm = 4000;  // 閾値 1545 mm
+    raised.ctrl.apply_settings(s);
+    assert_goto(GotoStatus::MOVING, StopReason::NONE, raised.fk_goto(1, 1000));
+  }
 }
 
 // 変異 4: 取って代わられたら NOT_ARRIVED と PREEMPTED。state.reason は新しい持ち主の動き
@@ -3174,6 +3255,10 @@ int main(int /*argc*/, char** /*argv*/) {
   RUN_TEST(test_raising_margin_while_climbing_stops_from_next_cycle);
   RUN_TEST(test_source_pick_uses_margin_setting);
   RUN_TEST(test_saved_margin_applies_after_boot_and_missing_means_500);
+  RUN_TEST(test_apply_settings_lower_top_threshold_stops_climb_there);
+  RUN_TEST(test_apply_settings_raise_top_threshold_climbs_past_old_top);
+  RUN_TEST(test_goto_range_follows_settings_top_threshold);
+  RUN_TEST(test_max_run_follows_settings_top_threshold);
   RUN_TEST(test_saved_false_makes_ui_climb_ignore_ceiling_after_boot);
   RUN_TEST(test_many_reconnects_still_accept_holds);
 

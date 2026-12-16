@@ -451,7 +451,8 @@ void serve_web(AsyncWebServerRequest* request, const char* path) {
 void load_settings() {
   // NVS の文字列から設定を決める（読めない・検証を通らないときは既定値で動き、using_defaults を
   // 立てる。motor_max_pct が無い古い形は全体が既定値、ceiling_standalone が無い古い形は
-  // true で、ceiling_margin_mm が無い古い形は 500 で、camera_base_mm が無い古い形は 2455 で読む。protocol §3）。決め方は lift_settings_from_saved（native で試験する）
+  // true で、ceiling_margin_mm が無い古い形は 500 で、camera_base_mm が無い古い形は 2455 で、
+  // camera_top_mm が無い古い形は保存済みの下端 + 845 で読む。protocol §3）。決め方は lift_settings_from_saved（native で試験する）
   String saved;
   Preferences prefs;
   if (prefs.begin(LIFT_NVS_NAMESPACE, true)) {
@@ -491,7 +492,7 @@ bool store_arm_latch(bool latched) {
 }
 
 bool store_settings(const LiftSettings& settings) {
-  char json[192];
+  char json[256];  // 全項目が最長の設定 JSON（203 バイト）でも余る大きさ（WP-LIFT-27）
   if (lift_settings_to_json(settings, json, sizeof(json)) == 0) {
     return false;
   }
@@ -505,16 +506,16 @@ bool store_settings(const LiftSettings& settings) {
 }
 
 void send_settings(AsyncWebServerRequest* request) {
-  char inner[192];
+  char inner[256];
   lift_settings_to_json(g_settings, inner, sizeof(inner));
-  char body[256];
+  char body[320];
   std::snprintf(body, sizeof(body), "{\"settings\":%s,\"using_defaults\":%s}", inner,
                 g_using_defaults ? "true" : "false");
   request->send(200, "application/json", body);
 }
 
 void send_settings_error(AsyncWebServerRequest* request, int code, const char* message) {
-  char body[256];
+  char body[512];  // 誤りの文（最長で約 420 バイト）でも途中で切れない大きさ（WP-LIFT-27）
   std::snprintf(body, sizeof(body), "{\"errors\":[\"%s\"]}", message);
   request->send(code, "application/json", body);
 }
@@ -532,14 +533,15 @@ void apply_settings_put(AsyncWebServerRequest* request, const char* body_text) {
     return;
   }
   LiftSettings parsed;
-  // ceiling_standalone・ceiling_margin_mm・camera_base_mm が無い PUT は、いま保存している値を保つ（既定に戻さない）
+  // ceiling_standalone・ceiling_margin_mm・camera_base_mm・camera_top_mm が無い PUT は、いま保存している値を保つ（既定に戻さない）
   if (!lift_settings_from_put(body_text, g_settings, &parsed)) {
     send_settings_error(request, 400,
-                        "下限 ≦ 初期値 ≦ 上限・0〜100（mm/s）の整数・"
+                        "下限 ≦ 初期値 ≦ 上限・0〜255（mm/s）の整数・"
                         "モータへの出力の上限 10〜100（%）の整数・"
                         "単体の操作でも天井で止めるは真偽値・"
                         "天井の閾値は 150〜3000（mm）の整数・"
-                        "下端でのカメラの高さは 0〜5000（mm）の整数にしてください");
+                        "下端でのカメラの高さは 0〜5000（mm）の整数・"
+                        "上端でのカメラの高さは 0〜6000（mm）の整数で、下端より 100 mm 以上高くしてください");
     return;
   }
   if (!store_settings(parsed)) {
@@ -549,9 +551,9 @@ void apply_settings_put(AsyncWebServerRequest* request, const char* body_text) {
   g_settings = parsed;
   g_using_defaults = false;
   controller.apply_settings(g_settings);
-  char inner[192];
+  char inner[256];
   lift_settings_to_json(g_settings, inner, sizeof(inner));
-  char body[256];
+  char body[320];
   std::snprintf(body, sizeof(body), "{\"settings\":%s}", inner);
   request->send(200, "application/json", body);
 }
