@@ -90,6 +90,27 @@ def test_camera_base_mm_is_optional_and_an_integer_in_range():
         assert any("camera_base_mm" in e for e in errors), bad
 
 
+def test_camera_top_mm_is_optional_and_an_integer_in_range():
+    """`camera_top_mm` は無くてもよい。あれば 0〜6000 の整数（真偽値・小数・文字列は不可）。"""
+    for value in (0, 3300, 6000):
+        assert validate_settings({**FULL_DEFAULTS, "camera_top_mm": value}, PARAMS) == []
+    for bad in (-1, 6001, 3300.5, "3300", True, False, None, [], {}):
+        errors = validate_settings({**FULL_DEFAULTS, "camera_top_mm": bad}, PARAMS)
+        assert any("camera_top_mm" in e for e in errors), bad
+
+
+def test_camera_top_mm_diff_is_checked_only_when_both_heights_are_present():
+    """差は本文に両方の高さがあるときだけ見る（ui-th §4）。差 99 は拒否・100 は可・片方だけは通す。"""
+    ok100 = {**FULL_DEFAULTS, "camera_base_mm": 2000, "camera_top_mm": 2100}
+    assert validate_settings(ok100, PARAMS) == []
+    bad99 = {**FULL_DEFAULTS, "camera_base_mm": 2000, "camera_top_mm": 2099}
+    errors = validate_settings(bad99, PARAMS)
+    assert any("camera_top_mm" in e for e in errors)
+    # 片方だけ（下端が無い・上端が無い）なら、差はここでは見ない（昇降部の返事に従う）
+    assert validate_settings({**FULL_DEFAULTS, "camera_top_mm": 1900}, PARAMS) == []
+    assert validate_settings({**FULL_DEFAULTS, "camera_base_mm": 5000}, PARAMS) == []
+
+
 def test_the_defaults_in_the_code_are_the_protocol_examples():
     """実装の既定値が protocol §3 の例の値と食い違わない。"""
     assert settings_mod._DEFAULT_SETTINGS == PROTOCOL_DEFAULTS

@@ -5,7 +5,7 @@
    - 天井（#stStandalone・#stMargin）→ #saveCeil
    - ヨーの原点取りのセンサ（#ylOn・#ylOff）→ #ylSave（PUT /api/yaw_line）
    - カメラの操作（#ctlStick・#ctlPad・#pitchInvert。端末ごと。localStorage。すぐ効く）
-   - 高さ（#stBase）→ #saveBase
+   - 高さ（#stBase・#stTop）→ #saveBase
    速度・天井・高さはサーバー（PUT /api/settings）の取り決め（4 軸と motor_max_pct を必須とする）により、
    現在の値に変えたものを重ねてまとめて送る。
 
@@ -45,6 +45,17 @@ const SETTING_BASE = {
   key: 'camera_base_mm', name: '下端でのカメラの高さ', unit: 'mm', abs_low: 0, abs_high: 5000, step: 1,
 };
 const CAMERA_BASE_DEFAULT = 2455;
+/* 上端でのカメラの高さ（床から）[mm]（spec Spec-ui.md §2.5・protocol §3。昇降部が持つ）。
+   昇降部が対応していない（GET に無い）ときは欄を無効にし、PUT にも載せない。
+   画面は 3300 で表示し、「昇降部が対応していません」と出す（下端と同じ扱い） */
+const SETTING_TOP = {
+  key: 'camera_top_mm', name: '上端でのカメラの高さ', unit: 'mm', abs_low: 0, abs_high: 6000, step: 1,
+};
+const CAMERA_TOP_DEFAULT = 3300;
+/* 上端 − 下端の下限 [mm]（protocol §3。これ未満は保存できない） */
+const TOP_DIFF_MIN_MM = 100;
+/* 上端の欄の添え書き（機械の上端より手前にする警告。保存の正しさは差 100 以上で見る） */
+const TOP_WARNING_TEXT = '機械の上端より手前の値にする';
 /* ヨーの原点取りのセンサのしきい値（spec Spec-ui.md §2.4。カメラモジュールが持ち、昇降部と別に保存する）
    白とみなす値 `on_raw`・白でないとみなす値 `off_raw`。0〜1023 の整数で同じ値は不可。
    `on > off` なら「白で値が上がる」、逆なら下がるセンサとして扱う（UNO 側が向きを決める）。 */
@@ -152,6 +163,54 @@ function validateCeilingDraft(draft) {
     }
   }
   return {ok: errors.length === 0, errors};
+}
+
+/** 上端でのカメラの高さの検証（0〜6000 の整数。欠けてもよい） */
+function validateTopDraft(value) {
+  const t = SETTING_TOP;
+  if (value === undefined) return {ok: true, errors: []};
+  const num = Number(value);
+  if (value === '' || value === null || typeof value === 'boolean' || !isFinite(num)) {
+    return {ok: false, errors: [{key: t.key, text: `${t.name}: 数値を入れてください`}]};
+  }
+  if (!Number.isInteger(num)) {
+    return {ok: false, errors: [{key: t.key, text: `${t.name}: 整数にしてください`}]};
+  }
+  if (num < t.abs_low || num > t.abs_high) {
+    return {ok: false, errors: [{key: t.key, text: `${t.name}: ${t.abs_low}〜${t.abs_high} ${t.unit} の整数にしてください`}]};
+  }
+  return {ok: true, errors: []};
+}
+
+/**
+ * 高さの区分（下端・上端）の検証。差（上端 − 下端）は **両方の値があるときだけ** 100 mm 以上を見る
+ * （片方だけなら昇降部の返事に従う。ui-th §4）。
+ * @param {object} draft `{camera_base_mm, camera_top_mm}`（入力欄の文字列でも数でもよい）
+ */
+function validateHeightsDraft(draft) {
+  const errors = [];
+  const baseValue = draft ? draft[SETTING_BASE.key] : undefined;
+  const topValue = draft ? draft[SETTING_TOP.key] : undefined;
+  errors.push(...validateBaseDraft(baseValue).errors);
+  errors.push(...validateTopDraft(topValue).errors);
+  if (baseValue !== undefined && topValue !== undefined && errors.length === 0) {
+    const diff = Number(topValue) - Number(baseValue);
+    if (diff < TOP_DIFF_MIN_MM) {
+      errors.push({
+        key: SETTING_TOP.key,
+        text: `${SETTING_TOP.name}: 下端から ${TOP_DIFF_MIN_MM} mm 以上（上端は下端から ${diff} mm）にしてください`,
+      });
+    }
+  }
+  return {ok: errors.length === 0, errors};
+}
+
+/** 上端の添え書き（対応していないとき・数でないとき・差のときの文言） */
+function topDiffText(baseValue, topValue) {
+  if (topValue === undefined) return '昇降部が対応していません';
+  const diff = Number(topValue) - Number(baseValue);
+  if (!isFinite(diff)) return '昇降部から取れない';
+  return `上端は下端から ${diff} mm。${TOP_WARNING_TEXT}`;
 }
 
 /** 下端でのカメラの高さの検証（0〜5000 の整数。欠けてもよい） */
@@ -276,6 +335,8 @@ function initDraft(settings) {
   if (typeof marginCurrent === 'number') settings_draft[SETTING_CEILING_MARGIN.key] = marginCurrent;
   const baseCurrent = src[SETTING_BASE.key];
   if (typeof baseCurrent === 'number') settings_draft[SETTING_BASE.key] = baseCurrent;
+  const topCurrent = src[SETTING_TOP.key];
+  if (typeof topCurrent === 'number') settings_draft[SETTING_TOP.key] = topCurrent;
 }
 
 /* 速度の区分の行（4 項目とモータへの出力の上限）を作る */
@@ -348,9 +409,20 @@ function validateCeilInputs() {
 
 /* 高さの区分の検証結果を入力欄・理由・保存ボタンに反映する。保存できるかを返す。 */
 function validateBaseInputs() {
-  const {errors} = validateBaseDraft(settings_draft ? settings_draft[SETTING_BASE.key] : undefined);
+  const {errors} = validateHeightsDraft(settings_draft);
+  const badKeys = {};
+  for (const error of errors) badKeys[error.key] = true;
   const input = document.getElementById('stBase');
-  if (input) input.classList.toggle('bad', errors.length > 0);
+  if (input) input.classList.toggle('bad', !!badKeys[SETTING_BASE.key]);
+  const topInput = document.getElementById('stTop');
+  if (topInput) topInput.classList.toggle('bad', !!badKeys[SETTING_TOP.key]);
+  const topNote = document.getElementById('stTopNote');
+  if (topNote) {
+    topNote.textContent = topDiffText(
+      settings_draft ? settings_draft[SETTING_BASE.key] : undefined,
+      settings_draft ? settings_draft[SETTING_TOP.key] : undefined
+    );
+  }
   const err = document.getElementById('stErr');
   if (err) err.textContent = settingsErrorText(errors);
   const save = document.getElementById('saveBase');
@@ -394,6 +466,15 @@ function onSettingsLoaded(settings) {
   }
   const baseNote = document.getElementById('stBaseNote');
   if (baseNote) baseNote.textContent = baseSupported ? '' : '昇降部から取れない';
+  // 高さ（上端でのカメラの高さ）。取れないときは 3300 で表示し、「対応していません」と出す
+  const topInput = document.getElementById('stTop');
+  const topSupported = settings_draft[SETTING_TOP.key] !== undefined;
+  if (topInput) {
+    topInput.value = topSupported ? String(settings_draft[SETTING_TOP.key]) : String(CAMERA_TOP_DEFAULT);
+    topInput.disabled = !topSupported;
+  }
+  const topNote = document.getElementById('stTopNote');
+  if (topNote) topNote.textContent = topDiffText(settings_draft[SETTING_BASE.key], topSupported ? settings_draft[SETTING_TOP.key] : undefined);
   validateSpeedInputs();
   validateCeilInputs();
   validateBaseInputs();
@@ -416,10 +497,11 @@ function showSettingsScreen() {
 
 /**
  * 下書きから `PUT /api/settings` の本文を作る。
- * `ceiling_standalone`・`ceiling_margin_mm`・`camera_base_mm` は下書きが値を持つときだけ載せる
- * （対応していない昇降部へ送らない。昇降部は無ければ今の値を保つ）。
+ * `ceiling_standalone`・`ceiling_margin_mm`・`camera_base_mm`・`camera_top_mm` は
+ * 下書きが値を持つときだけ載せる（対応していない昇降部へ送らない。昇降部は無ければ今の値を保つ）。
+ * `options.heights === false` のときは両方の高さを載せない（速度・天井の保存では高さを変えない）。
  */
-function buildSettingsPayload(draft) {
+function buildSettingsPayload(draft, options) {
   const payload = {};
   for (const axis of SETTING_AXES) {
     const values = draft[axis.key];
@@ -436,8 +518,13 @@ function buildSettingsPayload(draft) {
   if (draft[SETTING_CEILING_MARGIN.key] !== undefined) {
     payload[SETTING_CEILING_MARGIN.key] = Number(draft[SETTING_CEILING_MARGIN.key]);
   }
-  if (draft[SETTING_BASE.key] !== undefined) {
-    payload[SETTING_BASE.key] = Number(draft[SETTING_BASE.key]);
+  if (!options || options.heights !== false) {
+    if (draft[SETTING_BASE.key] !== undefined) {
+      payload[SETTING_BASE.key] = Number(draft[SETTING_BASE.key]);
+    }
+    if (draft[SETTING_TOP.key] !== undefined) {
+      payload[SETTING_TOP.key] = Number(draft[SETTING_TOP.key]);
+    }
   }
   return payload;
 }
@@ -468,7 +555,8 @@ async function putSettingsPayload(payload, saveButton) {
       return false;
     }
     const body = await response.json().catch(() => ({}));
-    const saved = body.settings || payload;
+    // 返事に無い項目（速度・天井の保存で載せなかった高さなど）は今の設定を保つ
+    const saved = Object.assign({}, currentSettings() || {}, body.settings || payload);
     document.dispatchEvent(new CustomEvent('hve_settings_saved', {detail: saved}));
     const toast = document.getElementById('toast');
     if (toast) {
@@ -489,7 +577,7 @@ async function saveSpeedPane() {
   if (!validateSpeedInputs()) return;
   const base = currentSettings() || {};
   const draft = Object.assign({}, base, settings_draft);
-  const payload = buildSettingsPayload(draft);
+  const payload = buildSettingsPayload(draft, {heights: false});
   await putSettingsPayload(payload, document.getElementById('saveSpeed'));
 }
 
@@ -498,7 +586,7 @@ async function saveCeilPane() {
   if (!validateCeilInputs()) return;
   const base = currentSettings() || {};
   const draft = Object.assign({}, base, settings_draft);
-  const payload = buildSettingsPayload(draft);
+  const payload = buildSettingsPayload(draft, {heights: false});
   await putSettingsPayload(payload, document.getElementById('saveCeil'));
 }
 
@@ -665,6 +753,13 @@ function initSettingsScreen() {
       validateBaseInputs();
     });
   }
+  const top = document.getElementById('stTop');
+  if (top) {
+    top.addEventListener('input', () => {
+      if (settings_draft) settings_draft[SETTING_TOP.key] = top.value;
+      validateBaseInputs();
+    });
+  }
 
   // カメラの操作（端末ごと。保存ボタンは無い。すぐ効く）
   const stick = document.getElementById('ctlStick');
@@ -687,5 +782,5 @@ function initSettingsScreen() {
 if (typeof document !== 'undefined') initSettingsScreen();
 
 if (typeof module === 'object' && module !== null) {
-  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_BASE, SETTING_YAW_LINE, MOTOR_NOTE, CAMERA_BASE_DEFAULT, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateCeilingDraft, validateBaseDraft, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText, provisionalText, updateConnPane, syncCtlInputs, onSettingsLoaded, showSettingsScreen};
+  module.exports = {SETTING_AXES, SETTING_MOTOR, SETTING_CEILING, SETTING_CEILING_MARGIN, SETTING_BASE, SETTING_YAW_LINE, MOTOR_NOTE, CAMERA_BASE_DEFAULT, SETTING_TOP, CAMERA_TOP_DEFAULT, TOP_DIFF_MIN_MM, TOP_WARNING_TEXT, buildSettingsPayload, buildYawLinePayload, validateSettingsDraft, validateCeilingDraft, validateBaseDraft, validateTopDraft, validateHeightsDraft, topDiffText, validateYawLineDraft, yawLineNowText, yawLineWhiteText, settingsErrorText, provisionalText, updateConnPane, syncCtlInputs, onSettingsLoaded, showSettingsScreen};
 }

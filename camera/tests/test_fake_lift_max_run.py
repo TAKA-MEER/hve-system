@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from hve_camera.hw import fake_lift
 from hve_camera.hw.fake_lift import FakeLift
 from tests.cam_support import ManualClock
@@ -27,9 +25,11 @@ async def _drive(lift: FakeLift, clock: ManualClock, until_ms: int, speed: int, 
     return reason
 
 
-@pytest.fixture
-def top_1800(monkeypatch):
-    monkeypatch.setattr(fake_lift, "LIFT_TOP_MM", 1800)
+# 全行程 1800 は設定（下端 1200・上端 3000）で与える（WP-LIFT-27 から定数の差し替えはしない）
+def _lift_with_top_1800(clock):
+    lift = FakeLift(clock)
+    lift.set_camera_heights(1200, 3000)
+    return lift
 
 
 async def test_top_is_the_raised_bottom_value() -> None:
@@ -41,10 +41,9 @@ async def test_top_is_the_raised_bottom_value() -> None:
     assert await _drive(lift, clock, 1000 + 42600, 30) == "MAX_RUN"
 
 
-@pytest.mark.usefixtures("top_1800")
 async def test_max_run_at_30_mm_s_stops_just_after_90_s() -> None:
     clock = ManualClock(1000.0)
-    lift = FakeLift(clock)
+    lift = _lift_with_top_1800(clock)
     assert await _drive(lift, clock, 1000 + 60000, 30) == "NONE"
     # 偽物の最初の step は hold の 100 ms 後で、その前の周期は回していない扱い。
     # 距離がちょうど 2 700 000 µm になる 90 100 ms までは動かせる（上限は「超えたら」）
@@ -52,11 +51,10 @@ async def test_max_run_at_30_mm_s_stops_just_after_90_s() -> None:
     assert await _drive(lift, clock, 1000 + 90200, 30) == "MAX_RUN"
 
 
-@pytest.mark.usefixtures("top_1800")
 async def test_max_run_sums_distance_when_target_speed_changes() -> None:
     """10 mm/s で 60 秒のあと 60 mm/s に上げても、その場では止まらない。"""
     clock = ManualClock(1000.0)
-    lift = FakeLift(clock)
+    lift = _lift_with_top_1800(clock)
     assert await _drive(lift, clock, 1000 + 60000, 10) == "NONE"
     assert await _drive(lift, clock, 1000 + 60100, 60) == "NONE"
     # 600 000 + 6000 × (n - 601) が 2 700 000 を超える最初の周期は 95 200 ms
@@ -64,10 +62,9 @@ async def test_max_run_sums_distance_when_target_speed_changes() -> None:
     assert await _drive(lift, clock, 1000 + 95200, 60) == "MAX_RUN"
 
 
-@pytest.mark.usefixtures("top_1800")
 async def test_max_run_allows_the_opposite_direction() -> None:
     clock = ManualClock(1000.0)
-    lift = FakeLift(clock)
+    lift = _lift_with_top_1800(clock)
     assert await _drive(lift, clock, 1000 + 90200, 30) == "MAX_RUN"
     assert await _drive(lift, clock, 1000 + 90300, 30, direction="down", press=2) == "NONE"
     assert lift.latest_state()["dir"] == "down"
